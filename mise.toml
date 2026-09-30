@@ -58,7 +58,7 @@ run = "cargo fmt --all --check"
 
 [task_templates."build"]
 description = "Build the project using cargo build"
-depends = ["lint:check", "lint:clippy", "lint:format:check"]
+depends = ["lint:format", "lint:check", "lint:clippy"]
 run = "cargo build"
 
 [task_templates."clean"]
