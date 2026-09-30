@@ -6,13 +6,14 @@ use crate::{
     fields::{
         CFG_FIELD_ADDRESS, CFG_FIELD_BAUD_RATE, CFG_FIELD_CONNECT_TIMEOUT, CFG_FIELD_CONNECTION,
         CFG_FIELD_CONNECTIONS, CFG_FIELD_DATA_BITS, CFG_FIELD_FLOW_CONTROL, CFG_FIELD_HOST_NAME,
-        CFG_FIELD_IO_TIMEOUT, CFG_FIELD_PARITY, CFG_FIELD_PATH, CFG_FIELD_PORT,
+        CFG_FIELD_IO_TIMEOUT, CFG_FIELD_PARITY, CFG_FIELD_PATH, CFG_FIELD_PORT, CFG_FIELD_PROBE,
         CFG_FIELD_READ_TIMEOUT, CFG_FIELD_STOP_BITS, CFG_FIELD_TYPE, CFG_FIELD_WRITE_TIMEOUT,
     },
     fmt::{FormatterOptions, OutputKind},
     paths::{ConfigPath, PathElement, PathTarget, Value},
 };
 use rfham_core::{StringLike, fmt::FormattedWriter, names::Name};
+use rfham_iri::{UniversalRigName, UrnError};
 use rfham_markdown::{blank_line, bulleted_list_item};
 use serde::{Deserialize, Serialize};
 use serialport::{DataBits, FlowControl, Parity, StopBits};
@@ -110,7 +111,7 @@ pub enum BaudRate {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct SerialConnection {
-    path: PathBuf,
+    port: SerialPortIdentity,
     baud_rate: BaudRate,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stop_bits: Option<StopBits>,
@@ -122,6 +123,14 @@ pub struct SerialConnection {
     parity: Option<Parity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     io_timeout: Option<Duration>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[serde(tag = "port-type")]
+pub enum SerialPortIdentity {
+    Path(PathBuf),
+    Probe(UniversalRigName),
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -153,6 +162,9 @@ pub enum Host {
 pub enum ParseConnectionString {
     #[error("String value may not be empty")]
     Empty,
+
+    #[error("Urn parsing error: {0}")]
+    Urn(#[from] UrnError),
 
     #[error("Connection strings have {expected} required components, parser found {given}.")]
     RequiredPartCount { expected: usize, given: usize },
@@ -228,13 +240,33 @@ impl PathTarget for Connection {
         let (head, _tail) = path.split();
         if let PathElement::Name(name) = head {
             match (self, name.as_str()) {
-                // Serial
                 (Self::Serial(_), name) if name == CFG_FIELD_TYPE => {
                     Ok(Value::String("serial".to_string()))
                 }
-                (Self::Serial(conn), name) if name == CFG_FIELD_PATH => {
-                    Ok(Value::Path(conn.path.clone()))
-                }
+                (
+                    Self::Serial(SerialConnection {
+                        port: SerialPortIdentity::Path(usb_path),
+                        baud_rate: _,
+                        data_bits: _,
+                        stop_bits: _,
+                        flow_control: _,
+                        parity: _,
+                        io_timeout: _,
+                    }),
+                    name,
+                ) if name == CFG_FIELD_PATH => Ok(Value::String(usb_path.display().to_string())),
+                (
+                    Self::Serial(SerialConnection {
+                        port: SerialPortIdentity::Probe(urn),
+                        baud_rate: _,
+                        data_bits: _,
+                        stop_bits: _,
+                        flow_control: _,
+                        parity: _,
+                        io_timeout: _,
+                    }),
+                    name,
+                ) if name == CFG_FIELD_PROBE => Ok(Value::String(urn.to_string())),
                 (Self::Serial(conn), name) if name == CFG_FIELD_BAUD_RATE => {
                     Ok(Value::Integer(conn.baud_rate as i64))
                 }
@@ -283,7 +315,7 @@ impl PathTarget for Connection {
                     .write_timeout
                     .map(|v| Value::Float(v.as_secs_f64()))
                     .unwrap_or(Value::None)),
-                // Error
+                // Error cases
                 (Self::Serial(_), name) => Err(ConfigError::InvalidPathComponent(
                     name.to_string(),
                     CFG_FIELD_CONNECTION,
@@ -366,7 +398,7 @@ impl FromStr for SerialConnection {
     ///
     /// Connection string:
     ///
-    /// <host-or-ip>:<port>(;timeout=<timeout>)?
+    /// (<host-or-ip>|<urn>):<port>(;timeout=<timeout>)?
     ///
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s.is_empty() {
@@ -379,22 +411,30 @@ impl FromStr for SerialConnection {
                     given: top_parts.len() - 1,
                 });
             }
-            let required = top_parts[0].split(':').collect::<Vec<_>>();
-            if required.len() != 2 {
-                return Err(ParseConnectionString::RequiredPartCount {
-                    expected: 2,
-                    given: required.len(),
-                });
-            }
-            let mut connection = SerialConnection::new(
-                PathBuf::from(required[0]),
-                BaudRate::from_repr(u32::from_str(required[1])?).ok_or(
-                    ParseConnectionString::ParseEnum {
-                        name: "BaudRate",
-                        value: required[1].to_string(),
-                    },
-                )?,
-            );
+            // split from the right, if the laft-hand side is a URN it contains a colon.
+            let (port, baud_rate) = top_parts[0].rsplit_once(':').unwrap();
+            let mut connection = if port.starts_with("rfham:") {
+                println!("*** {port:?}");
+                SerialConnection::new_probe(
+                    UniversalRigName::from_str(port)?,
+                    BaudRate::from_repr(u32::from_str(baud_rate)?).ok_or(
+                        ParseConnectionString::ParseEnum {
+                            name: "BaudRate",
+                            value: baud_rate.to_string(),
+                        },
+                    )?,
+                )
+            } else {
+                SerialConnection::new(
+                    PathBuf::from(port),
+                    BaudRate::from_repr(u32::from_str(baud_rate)?).ok_or(
+                        ParseConnectionString::ParseEnum {
+                            name: "BaudRate",
+                            value: baud_rate.to_string(),
+                        },
+                    )?,
+                )
+            };
 
             for optional in top_parts.into_iter().skip(1) {
                 if let Some((name, value)) = optional.split_once('=') {
@@ -479,7 +519,14 @@ impl FormattedWriter for SerialConnection {
         match options.output_kind() {
             OutputKind::MarkdownList => {
                 blank_line(writer)?;
-                bulleted_list_item(writer, 1, format!("Port path: {:?}", self.path))?;
+                match &self.port {
+                    SerialPortIdentity::Path(path) => {
+                        bulleted_list_item(writer, 1, format!("Port path: {:?}", path))?;
+                    }
+                    SerialPortIdentity::Probe(urn) => {
+                        bulleted_list_item(writer, 1, format!("Probe for URN: {:?}", urn))?;
+                    }
+                }
                 bulleted_list_item(writer, 1, format!("Baud rate: {}", self.baud_rate))?;
                 if let Some(data_bits) = &self.data_bits {
                     bulleted_list_item(writer, 1, format!("Data bits: {data_bits}"))?;
@@ -516,7 +563,18 @@ impl SerialConnection {
         P: Into<PathBuf>,
     {
         Self {
-            path: port_name_or_path.into(),
+            port: SerialPortIdentity::Path(port_name_or_path.into()),
+            baud_rate,
+            stop_bits: None,
+            data_bits: None,
+            flow_control: None,
+            parity: None,
+            io_timeout: None,
+        }
+    }
+    pub fn new_probe(probe_for: UniversalRigName, baud_rate: BaudRate) -> Self {
+        Self {
+            port: SerialPortIdentity::Probe(probe_for),
             baud_rate,
             stop_bits: None,
             data_bits: None,
@@ -551,8 +609,24 @@ impl SerialConnection {
         self
     }
 
-    pub fn path(&self) -> &PathBuf {
-        &self.path
+    pub fn port(&self) -> &SerialPortIdentity {
+        &self.port
+    }
+
+    pub fn path(&self) -> Option<&PathBuf> {
+        if let SerialPortIdentity::Path(ref path) = self.port {
+            Some(path)
+        } else {
+            None
+        }
+    }
+
+    pub fn probe_for(&self) -> Option<&UniversalRigName> {
+        if let SerialPortIdentity::Probe(ref probe_for) = self.port {
+            Some(probe_for)
+        } else {
+            None
+        }
     }
 
     pub fn baud_rate(&self) -> BaudRate {
@@ -824,7 +898,7 @@ mod tests {
     use std::{net::IpAddr, str::FromStr};
 
     #[test]
-    fn test_serial_connection_from_str() {
+    fn test_serial_direct_connection_from_str() {
         assert_eq!(
             SerialConnection::new("/dev/cu.usbserial-A10KMJZB", BaudRate::Bd9600)
                 .with_data_bits(DataBits::Eight)
@@ -832,6 +906,23 @@ mod tests {
                 .with_io_timeout(std::time::Duration::from_millis(250)),
             SerialConnection::from_str(
                 "/dev/cu.usbserial-A10KMJZB:9600;io-timeout=250;data-bits=8;flow-control=None"
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn test_serial_probe_connection_from_str() {
+        assert_eq!(
+            SerialConnection::new_probe(
+                UniversalRigName::from_str("rfham:rig/icom/ic-705").unwrap(),
+                BaudRate::Bd9600
+            )
+            .with_data_bits(DataBits::Eight)
+            .with_flow_control(FlowControl::None)
+            .with_io_timeout(std::time::Duration::from_millis(250)),
+            SerialConnection::from_str(
+                "rfham:rig/icom/ic-705:9600;io-timeout=250;data-bits=8;flow-control=None"
             )
             .unwrap()
         );

@@ -19,6 +19,7 @@ targets = ["x86_64-unknown-linux-gnu"]
 rfham-bands = { version = "0.1.1", path = "../rfham-bands" }
 rfham-core = { version = "0.1.1", path = "../rfham-core" }
 rfham-geo = { version = "0.1.1", path = "../rfham-geo" }
+rfham-iri = { version = "0.1.0", path = "../rfham-iri" }
 rfham-itu = { version = "0.1.2", path = "../rfham-itu" }
 rfham-maidenhead = { version = "0.1.0", path = "../rfham-maidenhead" }
 rfham-markdown = { version = "0.1.1", path = "../rfham-markdown" }
