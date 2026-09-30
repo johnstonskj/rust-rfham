@@ -33,6 +33,7 @@ document-features = { workspace = true }
 serde = { workspace = true, optional = true }
 strum = { workspace = true }
 thiserror = { workspace = true }
+tracing = { workspace = true }
 
 [lints]
 workspace = true

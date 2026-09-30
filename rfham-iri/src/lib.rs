@@ -22,6 +22,19 @@
 //!             ::= /* See RFC2396 §2.4 */
 //! ```
 //!
+//! - **scheme**: The URN scheme, which is always `rfham`.
+//! - **subscheme**: The type of the entity, such as `rig`, `amp`, `ant`, etc.
+//! - **brand**: The manufacturer or brand of the entity.
+//! - **model**: The model name or number of the entity.
+//! - **version**: An optional version string for the entity.
+//! - **more**: An optional field for additional information, in general it is *recommended* that this
+//!   field be formatted as a URL query string with `key=value` pairs separated by `&` characters.
+//!
+//! The more field is often used to indicate additional features included in the radio; for example the
+//! URN for a radio with additional features might look like:
+//!
+//! > `rfham:rig/elecraft/kx3#options=KXAT3,KXBC3,KXFL3`
+//!
 //! # Examples
 //!
 //! The following demonstrates the macro [`rfham`] which can convert identifiers into strings
@@ -29,12 +42,12 @@
 //! result.
 //!
 //! ```rust
+//! use rfham_iri::rfham;
 //! assert_eq!(
 //!     "rfham:rig/icom/ic-705",
 //!     &rfham!(rig / Icom / "ic-705").to_string()
 //! );
 //! ```
-//!
 //!
 //! # Feature flags
 #![doc = document_features::document_features!()]
@@ -104,7 +117,7 @@ macro_rules! rfham {
 
 pub const RFHAM_URN_SCHEME: &str = "rfham";
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
 pub struct UniversalRigName {
     kind: Kind,
@@ -122,6 +135,7 @@ pub struct UniversalRigName {
     Eq,
     PartialOrd,
     Ord,
+    Hash,
     EnumIs,
     EnumDisplay,
     AsRefStr,
@@ -185,6 +199,12 @@ pub enum Kind {
 
 #[derive(Debug, Error)]
 pub enum UrnError {
+    #[error("Urn missing scheme, expected to start with `rfham:`")]
+    MissingScheme,
+
+    #[error("Urn expects only scheme and sub-scheme")]
+    TooManySchemes,
+
     #[error("Invalid scheme value `{0}` expecting `{RFHAM_URN_SCHEME}`")]
     InvalidScheme(String),
 
@@ -192,9 +212,6 @@ pub enum UrnError {
         "Invalid sub-scheme value `{0}` expecting one of: `amp`, `ant`, `meter`, `pan`, `rig`, `rotator`, or `tuner`"
     )]
     InvalidSubScheme(String),
-
-    #[error("Urn expecdts only scheme and sub-scheme")]
-    TooManySchemes,
 
     #[error("Could not parse `{0}` as a Name value for brand")]
     InvalidBrandName(String),
@@ -247,28 +264,36 @@ impl FromStr for UniversalRigName {
             (s, None)
         };
         if urn.contains('#') {
+            tracing::error!("Too many fragments in URN: {}", s);
             return Err(UrnError::TooManyFragments);
         }
 
         let parts = urn.split(':').collect::<Vec<_>>();
-        if parts.len() != 2 {
+        if parts.len() == 1 {
+            tracing::error!("Missing scheme in URN: {}", s);
+            return Err(UrnError::MissingScheme);
+        } else if parts.len() > 2 {
+            tracing::error!("Too many schemes ({}) in URN: {}", parts.len(), s);
+            println!("Too many schemes ({}) in URN: {}", parts.len(), s);
             return Err(UrnError::TooManySchemes);
         }
 
         if parts[0] != RFHAM_URN_SCHEME {
+            tracing::error!("Invalid scheme in URN: {}", s);
             Err(UrnError::InvalidScheme(parts[0].to_string()))
         } else {
             let parts = parts[1].split('/').collect::<Vec<_>>();
             if !(3..=4).contains(&parts.len()) {
+                tracing::error!("Invalid component count ({}) in URN: {}", parts.len(), s);
                 return Err(UrnError::InvalidComponentCount(parts.len()));
             }
 
             Ok(Self {
                 kind: Kind::from_str(parts[0])
                     .map_err(|_| UrnError::InvalidSubScheme(parts[0].to_string()))?,
-                model: Name::from_str(parts[1])
+                brand: Name::from_str(parts[1])
                     .map_err(|_| UrnError::InvalidBrandName(parts[1].to_string()))?,
-                brand: Name::from_str(parts[2])
+                model: Name::from_str(parts[2])
                     .map_err(|_| UrnError::InvalidModelName(parts[2].to_string()))?,
                 version: if parts.len() == 4 {
                     Some(parts[3].to_string())
@@ -425,6 +450,8 @@ impl UniversalRigName {
 
 #[cfg(test)]
 mod tests {
+    use crate::UniversalRigName;
+    use core::str::FromStr;
 
     #[test]
     fn test_macro() {
@@ -446,6 +473,45 @@ mod tests {
         assert_eq!(
             "rfham:rig/icom/ic-7300",
             &rfham!(rig / "Icom" / "ic-7300").to_string()
+        );
+    }
+
+    #[test]
+    fn test_from_str() {
+        assert_eq!(
+            "rfham:rig/icom/ic_705".to_string(),
+            UniversalRigName::from_str("rfham:rig/icom/ic_705")
+                .unwrap()
+                .to_string()
+        );
+
+        assert_eq!(
+            "rfham:rig/elecraft/kx3#options=KXAT3,KXBC3,KXFL3".to_string(),
+            UniversalRigName::from_str("rfham:rig/elecraft/kx3#options=KXAT3,KXBC3,KXFL3")
+                .unwrap()
+                .to_string()
+        );
+    }
+
+    #[test]
+    fn test_from_str_missing_scheme() {
+        assert_eq!(
+            "Urn missing scheme, expected to start with `rfham:`".to_string(),
+            UniversalRigName::from_str("rig/icom/ic_705")
+                .map_err(|e| e.to_string())
+                .err()
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn test_from_str_too_many_schemes() {
+        assert_eq!(
+            "Urn expects only scheme and sub-scheme".to_string(),
+            UniversalRigName::from_str("urn:rfham:rig/icom/ic_705")
+                .map_err(|e| e.to_string())
+                .err()
+                .unwrap()
         );
     }
 }
