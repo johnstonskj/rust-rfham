@@ -4,10 +4,10 @@
 use crate::{
     error::ConfigError,
     fields::{
-        CFG_FIELD_ADDRESS, CFG_FIELD_BAUD_RATE, CFG_FIELD_CONNECT_TIMEOUT, CFG_FIELD_CONNECTION,
-        CFG_FIELD_CONNECTIONS, CFG_FIELD_DATA_BITS, CFG_FIELD_FLOW_CONTROL, CFG_FIELD_HOST_NAME,
-        CFG_FIELD_IO_TIMEOUT, CFG_FIELD_PARITY, CFG_FIELD_PATH, CFG_FIELD_PORT, CFG_FIELD_PROBE,
-        CFG_FIELD_READ_TIMEOUT, CFG_FIELD_STOP_BITS, CFG_FIELD_TYPE, CFG_FIELD_WRITE_TIMEOUT,
+        CFG_FIELD_ADDRESS, CFG_FIELD_BAUD_RATE, CFG_FIELD_CHAR_SIZE, CFG_FIELD_CONNECT_TIMEOUT,
+        CFG_FIELD_CONNECTION, CFG_FIELD_CONNECTIONS, CFG_FIELD_FLOW_CONTROL, CFG_FIELD_HOST_NAME,
+        CFG_FIELD_PARITY, CFG_FIELD_PATH, CFG_FIELD_PORT, CFG_FIELD_PROBE, CFG_FIELD_READ_TIMEOUT,
+        CFG_FIELD_STOP_BITS, CFG_FIELD_TYPE, CFG_FIELD_WRITE_TIMEOUT,
     },
     fmt::{FormatterOptions, OutputKind},
     paths::{ConfigPath, PathElement, PathTarget, Value},
@@ -16,7 +16,7 @@ use rfham_core::{StringLike, fmt::FormattedWriter, names::Name};
 use rfham_iri::{UniversalRigName, UrnError};
 use rfham_markdown::{blank_line, bulleted_list_item};
 use serde::{Deserialize, Serialize};
-use serialport::{DataBits, FlowControl, Parity, StopBits};
+use serial2::{CharSize, FlowControl, Parity, StopBits};
 use std::{
     fmt::Display,
     io::Write,
@@ -29,6 +29,7 @@ use std::{
 };
 use strum::{EnumIs, EnumTryAs, FromRepr};
 use thiserror::Error;
+use tracing::error;
 
 // ------------------------------------------------------------------------------------------------
 // Public Types ❯ Connections
@@ -108,6 +109,34 @@ pub enum BaudRate {
     Bd250000 = 250000,
 }
 
+///
+/// TBD
+///
+/// # Format Specification
+///
+/// ```bnf
+/// ConnectionString ::= RequiredParts OptionalParts
+///
+/// RequiredParts ::= (PortName | PortPath | URN) ":" BaudRate
+///
+/// OptionalParts ::=
+///     (";" "char-size" "=" CharSize)?
+///     (";" "stop-bits" "=" StopBits)?
+///     (";" "flow-control" "=" FlowControl)?
+///     (";" "parity" "=" Parity)?
+///     (";" "read-timeout" "=" Duration)?
+///     (";" "write-timeout" "=" Duration)?
+///
+/// PortName ::= (* Windows COM port name, e.g., "COM1" *)
+/// PortPath ::= (* Unix device path, e.g., "/dev/ttyS0" or "/dev/cu.usbmodem1201" on macos *)
+/// URN ::= (* A rfham Universal Rig Name *)
+/// CharSize ::= (5 | 6 | 7 | 8 | "Five" | "Six" | "Seven" | "Eight" | "Bits5" | "Bits6" | "Bits7" | "Bits8")
+/// StopBits ::= (1 | 2 | "One" | "Two" | "Bits1" | "Bits2")
+/// FlowControl ::= ("None" | "Software" | "Hardware" | "XonXoff" | "RtsCts" )
+/// Parity ::= ("None" | "Even" | "Odd")
+/// Duration ::= [0-9]+ (* integer milliseconds *)
+/// ```
+///
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct SerialConnection {
@@ -116,13 +145,15 @@ pub struct SerialConnection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stop_bits: Option<StopBits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    data_bits: Option<DataBits>,
+    char_size: Option<CharSize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     flow_control: Option<FlowControl>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parity: Option<Parity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    io_timeout: Option<Duration>,
+    read_timeout: Option<Duration>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    write_timeout: Option<Duration>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -137,6 +168,27 @@ pub enum SerialPortIdentity {
 // Public Types ❯ IP Connected Rigs
 // ------------------------------------------------------------------------------------------------
 
+///
+/// TBD
+///
+/// # Format Specification
+///
+/// ```bnf
+/// ConnectionString ::= RequiredParts OptionalParts
+///
+/// RequiredParts ::= (HostName | IpAddress) ":" PortNumber
+///
+/// OptionalParts ::=
+///     (";" "connect-timeout" "=" Duration)?
+///     (";" "read-timeout" "=" Duration)?
+///     (";" "write-timeout" "=" Duration)?
+///
+/// Hostname ::= (* standard IETF hostname specification *)
+/// IpAddress ::= (* standard IPv4 or IPv6 address specification *)
+/// PortNumber ::= (* standard TCP/UDP port number specification *)
+/// Duration ::= [0-9]+ (* integer milliseconds *)
+/// ```
+///
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct IpConnection {
@@ -173,6 +225,11 @@ pub enum ParseConnectionString {
         "Connection strings have a maximum {expected} optional components, parser found {given}."
     )]
     OptionalPartCount { expected: usize, given: usize },
+
+    #[error(
+        "An error occured parsing the input for an optional part, missing an assignment in '{input}'"
+    )]
+    MissingOptionalPartAssign { input: String },
 
     #[error("Optional field name {0} is not known for the current connection type.")]
     UnknownOptionalPartName(String),
@@ -212,8 +269,17 @@ impl TryFrom<u32> for BaudRate {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Implementations ❯ Connections
+// Implementations ❯ Connection
 // ------------------------------------------------------------------------------------------------
+
+impl Display for Connection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ip(conn) => conn.fmt(f),
+            Self::Serial(conn) => conn.fmt(f),
+        }
+    }
+}
 
 impl FormattedWriter for Connection {
     type Options = FormatterOptions;
@@ -247,11 +313,12 @@ impl PathTarget for Connection {
                     Self::Serial(SerialConnection {
                         port: SerialPortIdentity::Path(usb_path),
                         baud_rate: _,
-                        data_bits: _,
+                        char_size: _,
                         stop_bits: _,
                         flow_control: _,
                         parity: _,
-                        io_timeout: _,
+                        read_timeout: _,
+                        write_timeout: _,
                     }),
                     name,
                 ) if name == CFG_FIELD_PATH => Ok(Value::String(usb_path.display().to_string())),
@@ -259,19 +326,20 @@ impl PathTarget for Connection {
                     Self::Serial(SerialConnection {
                         port: SerialPortIdentity::Probe(urn),
                         baud_rate: _,
-                        data_bits: _,
+                        char_size: _,
                         stop_bits: _,
                         flow_control: _,
                         parity: _,
-                        io_timeout: _,
+                        read_timeout: _,
+                        write_timeout: _,
                     }),
                     name,
                 ) if name == CFG_FIELD_PROBE => Ok(Value::String(urn.to_string())),
                 (Self::Serial(conn), name) if name == CFG_FIELD_BAUD_RATE => {
                     Ok(Value::Integer(conn.baud_rate as i64))
                 }
-                (Self::Serial(conn), name) if name == CFG_FIELD_DATA_BITS => Ok(conn
-                    .data_bits
+                (Self::Serial(conn), name) if name == CFG_FIELD_CHAR_SIZE => Ok(conn
+                    .char_size
                     .map(|v| Value::String(v.to_string()))
                     .unwrap_or(Value::None)),
                 (Self::Serial(conn), name) if name == CFG_FIELD_STOP_BITS => Ok(conn
@@ -286,8 +354,12 @@ impl PathTarget for Connection {
                     .parity
                     .map(|v| Value::String(v.to_string()))
                     .unwrap_or(Value::None)),
-                (Self::Serial(conn), name) if name == CFG_FIELD_IO_TIMEOUT => Ok(conn
-                    .io_timeout
+                (Self::Serial(conn), name) if name == CFG_FIELD_READ_TIMEOUT => Ok(conn
+                    .read_timeout
+                    .map(|v| Value::Float(v.as_secs_f64()))
+                    .unwrap_or(Value::None)),
+                (Self::Serial(conn), name) if name == CFG_FIELD_WRITE_TIMEOUT => Ok(conn
+                    .write_timeout
                     .map(|v| Value::Float(v.as_secs_f64()))
                     .unwrap_or(Value::None)),
                 // IP
@@ -324,10 +396,11 @@ impl PathTarget for Connection {
                         CFG_FIELD_PATH,
                         CFG_FIELD_BAUD_RATE,
                         CFG_FIELD_STOP_BITS,
-                        CFG_FIELD_DATA_BITS,
+                        CFG_FIELD_CHAR_SIZE,
                         CFG_FIELD_FLOW_CONTROL,
                         CFG_FIELD_PARITY,
-                        CFG_FIELD_IO_TIMEOUT,
+                        CFG_FIELD_READ_TIMEOUT,
+                        CFG_FIELD_WRITE_TIMEOUT,
                     ],
                 )),
                 (Self::Ip(_), name) => Err(ConfigError::InvalidPathComponent(
@@ -358,10 +431,11 @@ impl PathTarget for Connection {
             CFG_FIELD_PATH,
             CFG_FIELD_BAUD_RATE,
             CFG_FIELD_STOP_BITS,
-            CFG_FIELD_DATA_BITS,
+            CFG_FIELD_CHAR_SIZE,
             CFG_FIELD_FLOW_CONTROL,
             CFG_FIELD_PARITY,
-            CFG_FIELD_IO_TIMEOUT,
+            CFG_FIELD_READ_TIMEOUT,
+            CFG_FIELD_WRITE_TIMEOUT,
             // IP
             CFG_FIELD_HOST_NAME,
             CFG_FIELD_ADDRESS,
@@ -389,17 +463,36 @@ impl From<IpConnection> for Connection {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Implementations ❯ Serial Connected Rigs
+// Implementations ❯ SerialConnection
 // ------------------------------------------------------------------------------------------------
+
+impl Display for SerialConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SerialConnection")
+            .field(
+                "port",
+                &format!(
+                    "{}",
+                    match &self.port {
+                        SerialPortIdentity::Path(path) => path.display().to_string(),
+                        SerialPortIdentity::Probe(urn) => urn.to_string(),
+                    }
+                ),
+            )
+            .field("baud_rate", &self.baud_rate)
+            .field("char_size", &self.char_size)
+            .field("stop_bits", &self.stop_bits)
+            .field("parity", &self.parity)
+            .field("flow_control", &self.flow_control)
+            .field("read_timeout", &self.read_timeout)
+            .field("write_timeout", &self.write_timeout)
+            .finish()
+    }
+}
 
 impl FromStr for SerialConnection {
     type Err = ParseConnectionString;
 
-    ///
-    /// Connection string:
-    ///
-    /// (<host-or-ip>|<urn>):<port>(;timeout=<timeout>)?
-    ///
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s.is_empty() {
             Err(ParseConnectionString::Empty)
@@ -414,7 +507,6 @@ impl FromStr for SerialConnection {
             // split from the right, if the laft-hand side is a URN it contains a colon.
             let (port, baud_rate) = top_parts[0].rsplit_once(':').unwrap();
             let mut connection = if port.starts_with("rfham:") {
-                println!("*** {port:?}");
                 SerialConnection::new_probe(
                     UniversalRigName::from_str(port)?,
                     BaudRate::from_repr(u32::from_str(baud_rate)?).ok_or(
@@ -441,8 +533,8 @@ impl FromStr for SerialConnection {
                     match name {
                         CFG_FIELD_STOP_BITS => {
                             connection.stop_bits = Some(match value {
-                                "1" | "One" => StopBits::One,
-                                "2" | "Two" => StopBits::Two,
+                                "1" | "One" | "Bits1" => StopBits::One,
+                                "2" | "Two" | "Bits2" => StopBits::Two,
                                 _ => {
                                     return Err(ParseConnectionString::ParseOptionalPart {
                                         name: CFG_FIELD_STOP_BITS,
@@ -451,15 +543,15 @@ impl FromStr for SerialConnection {
                                 }
                             })
                         }
-                        CFG_FIELD_DATA_BITS => {
-                            connection.data_bits = Some(match value {
-                                "5" | "Five" => DataBits::Five,
-                                "6" | "Six" => DataBits::Six,
-                                "7" | "Seven" => DataBits::Seven,
-                                "8" | "Eight" => DataBits::Eight,
+                        CFG_FIELD_CHAR_SIZE => {
+                            connection.char_size = Some(match value {
+                                "5" | "Five" | "Bits5" => CharSize::Bits5,
+                                "6" | "Six" | "Bits6" => CharSize::Bits6,
+                                "7" | "Seven" | "Bits7" => CharSize::Bits7,
+                                "8" | "Eight" | "Bits8" => CharSize::Bits8,
                                 _ => {
                                     return Err(ParseConnectionString::ParseOptionalPart {
-                                        name: CFG_FIELD_DATA_BITS,
+                                        name: CFG_FIELD_CHAR_SIZE,
                                         value: value.to_string(),
                                     });
                                 }
@@ -468,8 +560,8 @@ impl FromStr for SerialConnection {
                         CFG_FIELD_FLOW_CONTROL => {
                             connection.flow_control = Some(match value {
                                 "None" => FlowControl::None,
-                                "Hardware" => FlowControl::Hardware,
-                                "Software" => FlowControl::Software,
+                                "Hardware" | "RtsCts" => FlowControl::RtsCts,
+                                "Software" | "XOnXOff" => FlowControl::XonXoff,
                                 _ => {
                                     return Err(ParseConnectionString::ParseOptionalPart {
                                         name: CFG_FIELD_FLOW_CONTROL,
@@ -491,14 +583,26 @@ impl FromStr for SerialConnection {
                                 }
                             })
                         }
-                        CFG_FIELD_IO_TIMEOUT => {
-                            connection.io_timeout =
+                        CFG_FIELD_READ_TIMEOUT => {
+                            connection.read_timeout =
                                 Some(Duration::from_millis(u64::from_str(value)?))
                         }
-                        _ => panic!(),
+                        CFG_FIELD_WRITE_TIMEOUT => {
+                            connection.write_timeout =
+                                Some(Duration::from_millis(u64::from_str(value)?))
+                        }
+                        _ => {
+                            error!("Unknown optional part name: {}", name);
+                            return Err(ParseConnectionString::UnknownOptionalPartName(
+                                name.to_string(),
+                            ));
+                        }
                     }
                 } else {
-                    panic!()
+                    error!("Failed on parsing optional part, missing '='");
+                    return Err(ParseConnectionString::MissingOptionalPartAssign {
+                        input: optional.to_string(),
+                    });
                 }
             }
 
@@ -528,8 +632,8 @@ impl FormattedWriter for SerialConnection {
                     }
                 }
                 bulleted_list_item(writer, 1, format!("Baud rate: {}", self.baud_rate))?;
-                if let Some(data_bits) = &self.data_bits {
-                    bulleted_list_item(writer, 1, format!("Data bits: {data_bits}"))?;
+                if let Some(char_size) = &self.char_size {
+                    bulleted_list_item(writer, 1, format!("Data bits: {char_size}"))?;
                 }
                 if let Some(stop_bits) = &self.stop_bits {
                     bulleted_list_item(writer, 1, format!("Stop bits: {stop_bits}"))?;
@@ -540,11 +644,18 @@ impl FormattedWriter for SerialConnection {
                 if let Some(parity) = &self.parity {
                     bulleted_list_item(writer, 1, format!("Parity: {parity}"))?;
                 }
-                if let Some(timeout) = &self.io_timeout {
+                if let Some(timeout) = &self.read_timeout {
                     bulleted_list_item(
                         writer,
                         1,
-                        format!("I/O timeout: {} seconds", timeout.as_secs_f64()),
+                        format!("Read timeout: {} seconds", timeout.as_secs_f64()),
+                    )?;
+                }
+                if let Some(timeout) = &self.write_timeout {
+                    bulleted_list_item(
+                        writer,
+                        1,
+                        format!("Write timeout: {} seconds", timeout.as_secs_f64()),
                     )?;
                 }
             }
@@ -566,10 +677,11 @@ impl SerialConnection {
             port: SerialPortIdentity::Path(port_name_or_path.into()),
             baud_rate,
             stop_bits: None,
-            data_bits: None,
+            char_size: None,
             flow_control: None,
             parity: None,
-            io_timeout: None,
+            read_timeout: None,
+            write_timeout: None,
         }
     }
     pub fn new_probe(probe_for: UniversalRigName, baud_rate: BaudRate) -> Self {
@@ -577,15 +689,16 @@ impl SerialConnection {
             port: SerialPortIdentity::Probe(probe_for),
             baud_rate,
             stop_bits: None,
-            data_bits: None,
+            char_size: None,
             flow_control: None,
             parity: None,
-            io_timeout: None,
+            read_timeout: None,
+            write_timeout: None,
         }
     }
 
-    pub fn with_data_bits(mut self, data_bits: DataBits) -> Self {
-        self.data_bits = Some(data_bits);
+    pub fn with_data_bits(mut self, char_size: CharSize) -> Self {
+        self.char_size = Some(char_size);
         self
     }
 
@@ -604,8 +717,13 @@ impl SerialConnection {
         self
     }
 
-    pub fn with_io_timeout(mut self, timeout: Duration) -> Self {
-        self.io_timeout = Some(timeout);
+    pub fn with_read_timeout(mut self, timeout: Duration) -> Self {
+        self.read_timeout = Some(timeout);
+        self
+    }
+
+    pub fn with_write_timeout(mut self, timeout: Duration) -> Self {
+        self.write_timeout = Some(timeout);
         self
     }
 
@@ -633,8 +751,8 @@ impl SerialConnection {
         self.baud_rate
     }
 
-    pub fn data_bits(&self) -> Option<DataBits> {
-        self.data_bits
+    pub fn char_size(&self) -> Option<CharSize> {
+        self.char_size
     }
 
     pub fn stop_bits(&self) -> Option<StopBits> {
@@ -649,43 +767,34 @@ impl SerialConnection {
         self.parity
     }
 
-    pub fn io_timeout(&self) -> Option<Duration> {
-        self.io_timeout
+    pub fn read_timeout(&self) -> Option<Duration> {
+        self.read_timeout
+    }
+
+    pub fn write_timeout(&self) -> Option<Duration> {
+        self.write_timeout
     }
 }
 
 // ------------------------------------------------------------------------------------------------
-// Implementations ❯ IP Connected Rigs
+// Implementations ❯ IPConnection
 // ------------------------------------------------------------------------------------------------
 
 impl Display for IpConnection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}:{}{}",
-            self.host,
-            self.port,
-            if let Some(timeout) = &self.connect_timeout {
-                if timeout.is_zero() {
-                    String::new()
-                } else {
-                    format!(";timeout={}", timeout.as_secs_f64())
-                }
-            } else {
-                String::new()
-            }
-        )
+        f.debug_struct("IpConnection")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("read_timeout", &self.read_timeout)
+            .field("write_timeout", &self.write_timeout)
+            .finish()
     }
 }
 
 impl FromStr for IpConnection {
     type Err = ParseConnectionString;
 
-    ///
-    /// Connection string:
-    ///
-    /// <host-or-ip>:<port>(;timeout=<timeout>)?
-    ///
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s.is_empty() {
             Err(ParseConnectionString::Empty)
@@ -723,10 +832,18 @@ impl FromStr for IpConnection {
                             connection.write_timeout =
                                 Some(Duration::from_millis(u64::from_str(value)?))
                         }
-                        _ => panic!(),
+                        _ => {
+                            error!("Unknown optional part name: {}", name);
+                            return Err(ParseConnectionString::UnknownOptionalPartName(
+                                name.to_string(),
+                            ));
+                        }
                     }
                 } else {
-                    panic!()
+                    error!("Failed on parsing optional part, missing '='");
+                    return Err(ParseConnectionString::MissingOptionalPartAssign {
+                        input: optional.to_string(),
+                    });
                 }
             }
 
@@ -901,11 +1018,11 @@ mod tests {
     fn test_serial_direct_connection_from_str() {
         assert_eq!(
             SerialConnection::new("/dev/cu.usbserial-A10KMJZB", BaudRate::Bd9600)
-                .with_data_bits(DataBits::Eight)
+                .with_data_bits(CharSize::Eight)
                 .with_flow_control(FlowControl::None)
                 .with_io_timeout(std::time::Duration::from_millis(250)),
             SerialConnection::from_str(
-                "/dev/cu.usbserial-A10KMJZB:9600;io-timeout=250;data-bits=8;flow-control=None"
+                "/dev/cu.usbserial-A10KMJZB:9600;io-timeout=250;char-size=8;flow-control=None"
             )
             .unwrap()
         );
@@ -918,11 +1035,11 @@ mod tests {
                 UniversalRigName::from_str("rfham:rig/icom/ic-705").unwrap(),
                 BaudRate::Bd9600
             )
-            .with_data_bits(DataBits::Eight)
+            .with_data_bits(CharSize::Eight)
             .with_flow_control(FlowControl::None)
             .with_io_timeout(std::time::Duration::from_millis(250)),
             SerialConnection::from_str(
-                "rfham:rig/icom/ic-705:9600;io-timeout=250;data-bits=8;flow-control=None"
+                "rfham:rig/icom/ic-705:9600;io-timeout=250;char-size=8;flow-control=None"
             )
             .unwrap()
         );

@@ -51,7 +51,8 @@ serde_with = { version = "3.18", default-features = false, features = [
     "alloc",
     "macros",
 ] }
-serialport = { version = "4.9.0", features = ["serde", "usbportinfo-interface"] }
+serial2 = { version = "0.2.38", features = ["serde"] }
+serialport = { version = "4.9", features = ["serde", "usbportinfo-interface"] }
 strum = { version = "0.28", features = ["derive"] }
 thiserror = { version = "2.0", default-features = false }
 toml = { version = "1.1", features = ["serde"] }
