@@ -1457,14 +1457,8 @@ Where *nn* is `00` (K3), `01` (user-defined transceiver), `02` (455 kHz IF), etc
 // `GetProductId` uses non-standard framing (no `#` prefix, no `;` terminator on either the query
 // or the response), so `Command` is hand-rolled instead of using `impl_command!`.
 impl Command for GetProductId {
-    const MESSAGE_TERMINATOR: u8 = b';';
-
     fn command_id(&self) -> &[u8] {
         b"="
-    }
-
-    fn message_preamble(&self) -> Option<&[u8]> {
-        None
     }
 
     fn to_message(&self) -> Result<Message<'_>, RigError> {

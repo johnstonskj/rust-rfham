@@ -1,0 +1,2 @@
+[devices]
+"rfham:rig/icom/ic-705" = { vendor_id = 0x0C26, product_id = 0x0036, interface = 1 }

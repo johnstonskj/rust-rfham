@@ -5,12 +5,12 @@
 
 ///
 /// ```rust
-/// define_command!(
+/// define_civ_command!(
 ///     "doc string" => CommandType {
 ///         "field doc string" field_name: field_type,
 ///     }
 /// );
-/// define_command!(
+/// define_civ_command!(
 ///     "doc string" => CommandType { state }
 /// );
 /// define_command!(
@@ -28,7 +28,7 @@
 ///   represents the On/Off state.
 ///
 #[allow(unused)]
-macro_rules! define_command {
+macro_rules! define_civ_command {
     (
         $doc_str:literal => $cmd_type:ident $( {
             $( $( $field_doc:literal )? $field:ident : $type:ty ),+
@@ -37,8 +37,10 @@ macro_rules! define_command {
         #[doc = $doc_str]
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
         pub struct $cmd_type {
-            #[doc = "Address message is being sent to."]
+            #[doc = "Address message is being sent to (protocol-level requirement)."]
             pub to_address: $crate::protocol::civ::BusAddress,
+            #[doc = "Address message is being sent from (protocol-level requirement)."]
+            pub from_address: $crate::protocol::civ::BusAddress,
             $( $(
                 $(
                     #[doc = $field_doc]
@@ -60,7 +62,7 @@ macro_rules! define_command {
 
 ///
 /// ```text
-/// impl_command!(
+/// impl_civ_command!(
 ///     impl_type '=>'
 ///     id_byte ( ':' subid_byte )?
 ///     ( 'with' arg_bytes_fn )?
@@ -72,7 +74,7 @@ macro_rules! define_command {
 /// * `arg_bytes_fn: fn(&self) -> Result<Option<Vec<u8>>, RigError>`
 ///
 #[allow(unused)]
-macro_rules! impl_command {
+macro_rules! impl_civ_command {
     ($type:ident => $id:literal $( : $sub:literal )? with Some $arg_fn:expr) => {
         impl_command!($type => $id $( : $sub )? with |arg|{
             Ok(Some($arg_fn(arg)))
@@ -80,35 +82,32 @@ macro_rules! impl_command {
     };
     ($type:ident => $id:literal $( : $sub:literal )? with $arg_fn:expr) => {
         impl $crate::protocol::Command for $type {
-            impl_command!($type);
-            impl_command!(@id $id $( : $sub )?);
+            impl_civ_command!($type);
+            impl_civ_command!(@id $id $( : $sub )?);
 
             fn argument_bytes(&self) -> Result<Option<Vec<u8>>, $crate::error::RigError> {
                 $arg_fn(self)
             }
         }
 
-        impl_command!(@constructors $type);
+        impl_civ_command!(@constructors $type);
     };
     ($type:ident => $id:literal $( : $sub:literal )?) => {
         impl $crate::protocol::Command for $type {
-            impl_command!($type);
-            impl_command!(@id $id $( : $sub )?);
+            impl_civ_command!($type);
+            impl_civ_command!(@id $id $( : $sub )?);
         }
 
-        impl_command!(@constructors $type);
+        impl_civ_command!(@constructors $type);
     };
     ($type:ident) => {
-        const MESSAGE_TERMINATOR: u8 = 0xFD;
-
-        fn message_preamble(&self) -> Option<&[u8]> {
-            None
-        }
-
-        fn to_message(&self) -> Result<Vec<u8>, $crate::error::RigError> {
-            $crate::protocol::civ::make_message(
-                self, self.to_address.into(), Self::MESSAGE_TERMINATOR
-            )
+        fn to_message(&self) -> Result<$crate::transport::message::Message<'_>, $crate::error::RigError> {
+            Ok(std::iter::once(self.to_address.into())
+                .chain(std::iter::once(self.from_address.into()))
+                .chain(self.command_id().iter().copied())
+                .chain(self.argument_bytes()?.unwrap_or_default().iter().copied())
+                .collect::<Vec<_>>()
+                .into())
         }
     };
     (@id $id:literal $( : $sub:literal )? ) => {
@@ -121,6 +120,7 @@ macro_rules! impl_command {
             fn send_to(address: $crate::protocol::civ::BusAddress) -> Self {
                 Self {
                     to_address: address,
+                    from_address: $crate::protocol::civ::BusAddress::controller(),
                     ..Self::default()
                 }
             }
@@ -132,6 +132,96 @@ macro_rules! impl_command {
             fn send_to_address(&self) -> $crate::protocol::civ::BusAddress {
                 self.to_address
             }
+
+            fn send_from_address(&self) -> $crate::protocol::civ::BusAddress {
+                self.from_address
+            }
+
+            fn set_send_from_address(&mut self, address: $crate::protocol::civ::BusAddress) {
+                self.from_address = address;
+            }
         }
    };
+}
+
+#[macro_export]
+macro_rules! impl_civ_command_with_response {
+    (
+        $type:ident => $len:literal, $parse_fn:expr => $response_type:ty
+    ) => {
+        impl $crate::protocol::CommandWithResponse for $type {
+            type Response = $response_type;
+
+            fn expected_response_length(&self) -> usize {
+                $len
+            }
+
+            fn parse(
+                &self,
+                message: &$crate::protocol::Response<$response_type>,
+            ) -> Result<Self::Response, $crate::error::RigError> {
+                let response = $crate::protocol::civ::common::validate_response(
+                    message.as_bytes(),
+                    <Self as $crate::protocol::Command>::command_id(self),
+                )?;
+                $parse_fn(response)
+            }
+        }
+    };
+    // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    (
+        $type:ident => try_from $len:literal $inner:ty
+    ) => {
+        impl $crate::protocol::CommandWithResponse for $type {
+            type Response = $inner;
+
+            fn expected_response_length(&self) -> usize {
+                $len
+            }
+
+            fn parse(
+                &self,
+                message: &$crate::protocol::Response<'_>,
+            ) -> Result<Self::Response, $crate::error::RigError> {
+                let response = $crate::protocol::civ::common::validate_response(
+                    message.as_bytes(),
+                    <Self as $crate::protocol::Command>::command_id(self),
+                )?;
+                <$inner as ::std::convert::TryFrom<&[u8]>>::try_from(response)
+            }
+        }
+    };
+    // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    (
+        $type:ident => try_from enum $inner:ty
+    ) => {
+        impl $crate::protocol::CommandWithResponse for $type {
+            type Response = $inner;
+
+            fn expected_response_length(&self) -> usize {
+                1
+            }
+
+            fn parse(
+                &self,
+                message: &$crate::protocol::Response<'_>,
+            ) -> Result<Self::Response, $crate::error::RigError> {
+                if self.expected_response_length() != 1 {
+                    Err($crate::error::invalid_response_length(
+                        1,
+                        self.expected_response_length(),
+                    ))
+                } else {
+                    let response = $crate::protocol::civ::common::validate_response(
+                        message.as_bytes(),
+                        <Self as $crate::protocol::Command>::command_id(self),
+                        self.expected_response_length(),
+                    )?;
+                    <$inner>::from_repr(response[0]).ok_or_else(|| {
+                        $crate::error::enum_parse(format!("{:02X?}", response), stringify!($inner))
+                    })
+                }
+            }
+        }
+    };
 }

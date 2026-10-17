@@ -1,0 +1,17 @@
+
+[package]
+name = "icom-query"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+pastey = "0.2.3"
+rfham-config = { path = "../../../rfham-config" }
+rfham-rigs = { path = "../../", features = ["icom"] }
+
+colored = { workspace = true }
+serial2 = { workspace = true }
+tracing = { workspace = true }
+
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

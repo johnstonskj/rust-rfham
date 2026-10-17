@@ -3,7 +3,7 @@
 //!
 
 ///
-/// Elecraft CAT commands are defined using the `define_command!` macro, which generates a command
+/// Elecraft CAT commands are defined using the `define_cat_command!` macro, which generates a command
 /// structure with the specified fields.
 ///
 /// # Forms
@@ -342,18 +342,11 @@ macro_rules! impl_cat_command {
     (
         $type:ident
     ) => {
-        const MESSAGE_TERMINATOR: u8 = b';';
-
-        fn message_preamble(&self) -> Option<&[u8]> {
-            None
-        }
-
         fn to_message(&self) -> Result<$crate::transport::message::Message<'_>, $crate::error::RigError> {
-            Ok($crate::protocol::cat::make_message(
-                self.command_id(),
-                self.argument_bytes()?,
-                Self::MESSAGE_TERMINATOR,
-            ))
+            Ok(self.command_id().iter().copied()
+                .chain(self.argument_bytes()?.unwrap_or_default().iter().copied())
+                .collect::<Vec<_>>()
+                .into())
         }
     };
     // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -440,12 +433,11 @@ macro_rules! impl_cat_command_with_response {
                 $len
             }
 
-            fn parse(&self, message: &$crate::transport::message::Message<'_>) -> Result<Self::Response, $crate::error::RigError> {
+            fn parse(&self, message: &$crate::protocol::Response<$response_type>) -> Result<Self::Response, $crate::error::RigError> {
                 let response =
                     $crate::protocol::cat::common::validate_response(
                         message.as_bytes(),
                         <Self as $crate::protocol::Command>::command_id(self),
-                        self.expected_response_length()
                     )?;
                 $parse_fn(response)
             }
@@ -462,12 +454,11 @@ macro_rules! impl_cat_command_with_response {
                 $len
             }
 
-            fn parse(&self, message: &$crate::transport::message::Message<'_>) -> Result<Self::Response, $crate::error::RigError> {
+            fn parse(&self, message: &$crate::protocol::Response<$inner>) -> Result<Self::Response, $crate::error::RigError> {
                 let response =
                     $crate::protocol::cat::common::validate_response(
                         message.as_bytes(),
                         <Self as $crate::protocol::Command>::command_id(self),
-                        self.expected_response_length()
                     )?;
                 <$inner as ::std::convert::TryFrom<&[u8]>>::try_from(response)
             }
@@ -484,7 +475,7 @@ macro_rules! impl_cat_command_with_response {
                 1
             }
 
-            fn parse(&self, message: &$crate::transport::message::Message<'_>) -> Result<Self::Response, $crate::error::RigError> {
+            fn parse(&self, message: &$crate::protocol::Response<'_>) -> Result<Self::Response, $crate::error::RigError> {
                 if self.expected_response_length() != 1 {
                     Err($crate::error::invalid_response_length(
                         1,
@@ -495,7 +486,6 @@ macro_rules! impl_cat_command_with_response {
                         $crate::protocol::cat::common::validate_response(
                             message.as_bytes(),
                             <Self as $crate::protocol::Command>::command_id(self),
-                            self.expected_response_length()
                         )?;
                     <$inner>::from_repr(response[0]).ok_or_else(
                         || {
@@ -520,8 +510,8 @@ macro_rules! impl_cat_command_with_response {
                 0
             }
 
-            fn parse(&self, message: &$crate::transport::message::Message<'_>) -> Result<Self::Response, $crate::error::RigError> {
-                $crate::protocol::cat::common::string_from_ascii(message.as_bytes())
+            fn parse(&self, message: &$crate::protocol::Response<'_>) -> Result<Self::Response, $crate::error::RigError> {
+                $crate::protocol::cat::common::string_from_ascii(message.as_ascii_bytes())
             }
         }
     };
@@ -536,12 +526,11 @@ macro_rules! impl_cat_command_with_response {
                 1
             }
 
-            fn parse(&self, message: &$crate::transport::message::Message<'_>) -> Result<Self::Response, $crate::error::RigError> {
+            fn parse(&self, message: &$crate::protocol::Response<'_>) -> Result<Self::Response, $crate::error::RigError> {
                 let response =
                     $crate::protocol::cat::common::validate_response(
-                        message.as_bytes(),
+                        message.as_ascii_bytes(),
                         <Self as $crate::protocol::Command>::command_id(self),
-                        self.expected_response_length()
                     )?;
                 match response[0] {
                     b'0' => Ok(false),

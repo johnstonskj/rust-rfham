@@ -3474,7 +3474,7 @@ impl MoveVfoBFrequencyDown {
 
 impl From<VfoFrequencyChangeStep> for Frequency {
     fn from(step: VfoFrequencyChangeStep) -> Self {
-        Frequency(match step {
+        Frequency::from(match step {
             VfoFrequencyChangeStep::Step1Hz => 1,
             VfoFrequencyChangeStep::Step10Hz => 10,
             VfoFrequencyChangeStep::Step20Hz => 20,
@@ -3485,7 +3485,7 @@ impl From<VfoFrequencyChangeStep> for Frequency {
             VfoFrequencyChangeStep::Step2kHz => 2000,
             VfoFrequencyChangeStep::Step3kHz => 3000,
             VfoFrequencyChangeStep::Step5kHz => 5000,
-        })
+        } as u64)
     }
 }
 

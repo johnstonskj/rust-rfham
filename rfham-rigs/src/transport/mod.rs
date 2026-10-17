@@ -61,19 +61,22 @@
 //!
 
 use crate::error::RigError;
-use rfham_config::connections::{Connection, Host, IpConnection, SerialConnection};
-use serialport::{
-    DataBits, Error as SerialError, FlowControl, Parity, SerialPort, SerialPortBuilder, StopBits,
+use rfham_config::connections::{
+    Connection, Host, IpConnection, SerialConnection, SerialPortIdentity,
 };
+use rfham_iri::UniversalRigName;
+use serial2::{SerialPort, Settings};
 use std::{
     env,
     fmt::{Debug, Display},
     io::{Error as IoError, ErrorKind, Read, Write},
     net::{SocketAddr, TcpStream, ToSocketAddrs},
-    sync::Mutex,
+    path::PathBuf,
+    thread::sleep,
     time::Duration,
 };
 use strum::{EnumIs, EnumTryAs};
+use tracing::{info, trace};
 
 // ------------------------------------------------------------------------------------------------
 // Public Types
@@ -85,26 +88,11 @@ use strum::{EnumIs, EnumTryAs};
 /// The transport implements `Read` and `Write` traits so clients can perform standard I/O
 /// operations directly against it, although the higher-level message functions are preferred.
 ///
-pub trait Transport: Debug + Read + Write {
-    ///
-    /// Writes a message to the transport.
-    ///
-    /// This method takes a reference to a `Message` and writes its bytes to the underlying
-    /// transport. It uses the `Write` trait's `write_all` method to ensure the entire message is
-    /// written, and then flushes the transport.
-    ///
-    fn write_message(&mut self, message: &message::Message<'_>) -> std::io::Result<()> {
-        self.write_all(message.as_bytes())?;
-        self.flush()
-    }
-
-    ///
-    /// Return a reference to the transport's statistics.
-    ///
-    /// This allows clients to query various metrics about the transport's usage, such as the
-    /// number of commands sent, bytes transmitted, and any errors or timeouts encountered.
-    ///
-    fn statistics(&self) -> impl Statistics;
+#[derive(Debug)]
+pub struct Transport {
+    conn: ConnectedTransportKind,
+    label: String,
+    stats: Stats,
 }
 
 pub trait Statistics {
@@ -155,186 +143,245 @@ pub trait Statistics {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Public Functions
-// ------------------------------------------------------------------------------------------------
-
-///
-/// Connect, and return, a transport described in a [`Connection`] object.
-///
-/// # Example
-///
-/// ```rust
-/// use rfham_rigs::transport::connect;
-/// use rfham_config::connections::{CBaudRate, onnection, SerialConnection};
-///
-/// let connection: Connection = Connection::Serial(
-///     SerialConnection::new(
-///         "/dev/ttyUSB0",
-///         BaudRate::Bd38400
-///     )
-/// );
-/// let transport = connect(&connection);
-/// ```
-///
-pub fn connect(config: &Connection) -> Result<impl Transport, RigError> {
-    Ok(ConnectedTransport::new(
-        ConnectedTransportKind::connect(config)?,
-        match config {
-            Connection::Serial(conn) => format!("{}:{}", conn.path().display(), conn.baud_rate()),
-            Connection::Ip(conn) => match conn.host() {
-                Host::HostName(name) => format!("{}:{}", name, conn.port()),
-                Host::Address(addr) => format!("{}:{}", addr, conn.port()),
-            },
-        },
-    ))
-}
-
-// ------------------------------------------------------------------------------------------------
 // Private Types
 // ------------------------------------------------------------------------------------------------
 
-#[derive(Debug)]
-struct ConnectedTransport(Mutex<Inner>);
-
-#[derive(Debug)]
-struct Inner {
-    conn: ConnectedTransportKind,
-    label: String,
-    stats: Stats,
-}
-
 #[derive(Debug, EnumIs, EnumTryAs)]
 enum ConnectedTransportKind {
-    Serial { port: Box<dyn SerialPort> },
+    Serial { port: SerialPort },
     Ip { stream: TcpStream },
 }
 
 #[derive(Copy, Clone, Debug, Default)]
 struct Stats {
-    messages_sent: u64,
-    bytes_sent: u64,
-    write_timeouts: u64,
-    write_errors: u64,
-    messages_received: u64,
-    bytes_received: u64,
-    read_timeouts: u64,
-    read_errors: u64,
+    read: OperationStats,
+    write: OperationStats,
+}
+
+#[derive(Copy, Clone, Debug, Default)]
+struct OperationStats {
+    messages: u64,
+    bytes: u64,
+    timeouts: u64,
+    errors: u64,
 }
 
 // ------------------------------------------------------------------------------------------------
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-const DEFAULT_SERIAL_TIMEOUT: Duration = Duration::from_millis(200);
-const DEFAULT_IP_CONNECT_TIMEOUT: Duration = Duration::new(15, 0);
+const DEFAULT_SERIAL_TIMEOUT: Duration = Duration::from_millis(1000);
+const DEFAULT_IP_CONNECT_TIMEOUT: Duration = Duration::new(10, 0);
 
 const LOG_TRANSPORT_STATS_COUNT: u64 = 100;
 
 // ------------------------------------------------------------------------------------------------
 
-impl Read for ConnectedTransport {
+impl Display for Transport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transport")
+            .field(
+                "kind",
+                &match &self.conn {
+                    ConnectedTransportKind::Serial { port: _ } => "Serial",
+                    ConnectedTransportKind::Ip { stream: _ } => "Ip",
+                },
+            )
+            .field("label", &self.label)
+            .finish()
+    }
+}
+
+impl Read for Transport {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let mut inner = self.0.lock().map_err(|_| ErrorKind::Other)?;
-        match inner.conn.read(buf) {
-            Ok(bytes_read) => {
-                inner.stats.messages_received += 1;
-                inner.stats.bytes_received += bytes_read as u64;
-                self.log_statistics();
-                Ok(bytes_read)
-            }
-            Err(e) if e.kind() == ErrorKind::TimedOut => {
-                inner.stats.read_timeouts += 1;
-                Err(e)
-            }
-            Err(e) => {
-                inner.stats.read_errors += 1;
-                Err(e)
-            }
+        match &mut self.conn {
+            ConnectedTransportKind::Serial { port } => match port.read(buf) {
+                Ok(bytes_read) => {
+                    self.stats.read.messages += 1;
+                    self.stats.read.bytes += bytes_read as u64;
+                    self.log_statistics();
+                    Ok(bytes_read)
+                }
+                Err(e) if e.kind() == ErrorKind::TimedOut => {
+                    self.stats.read.timeouts += 1;
+                    Err(e)
+                }
+                Err(e) => {
+                    self.stats.read.errors += 1;
+                    Err(e)
+                }
+            },
+            ConnectedTransportKind::Ip { stream } => match stream.read(buf) {
+                Ok(bytes_read) => {
+                    self.stats.read.messages += 1;
+                    self.stats.read.bytes += bytes_read as u64;
+                    self.log_statistics();
+                    Ok(bytes_read)
+                }
+                Err(e) if e.kind() == ErrorKind::TimedOut => {
+                    self.stats.read.timeouts += 1;
+                    Err(e)
+                }
+                Err(e) => {
+                    self.stats.read.errors += 1;
+                    Err(e)
+                }
+            },
         }
     }
 }
 
-impl Write for ConnectedTransport {
+impl Write for Transport {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let mut inner = self.0.lock().map_err(|_| ErrorKind::Other)?;
-        match inner.conn.write(buf) {
-            Ok(bytes_written) => {
-                inner.stats.messages_sent += 1;
-                inner.stats.bytes_sent += bytes_written as u64;
-                self.log_statistics();
-                Ok(bytes_written)
-            }
-            Err(e) if e.kind() == ErrorKind::TimedOut => {
-                inner.stats.write_timeouts += 1;
-                Err(e)
-            }
-            Err(e) => {
-                inner.stats.write_errors += 1;
-                Err(e)
-            }
+        match &mut self.conn {
+            ConnectedTransportKind::Serial { port } => match port.write(buf) {
+                Ok(bytes_written) => {
+                    self.stats.write.messages += 1;
+                    self.stats.write.bytes += bytes_written as u64;
+                    self.log_statistics();
+                    Ok(bytes_written)
+                }
+                Err(e) if e.kind() == ErrorKind::TimedOut => {
+                    self.stats.write.timeouts += 1;
+                    Err(e)
+                }
+                Err(e) => {
+                    self.stats.write.errors += 1;
+                    Err(e)
+                }
+            },
+            ConnectedTransportKind::Ip { stream } => match stream.write(buf) {
+                Ok(bytes_written) => {
+                    self.stats.write.messages += 1;
+                    self.stats.write.bytes += bytes_written as u64;
+                    self.log_statistics();
+                    Ok(bytes_written)
+                }
+                Err(e) if e.kind() == ErrorKind::TimedOut => {
+                    self.stats.write.timeouts += 1;
+                    Err(e)
+                }
+                Err(e) => {
+                    self.stats.write.errors += 1;
+                    Err(e)
+                }
+            },
         }
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        let mut inner = self.0.lock().map_err(|_| ErrorKind::Other)?;
-        inner.conn.flush()
+        match &mut self.conn {
+            ConnectedTransportKind::Serial { port } => port.flush(),
+            ConnectedTransportKind::Ip { stream } => stream.flush(),
+        }
     }
 }
 
-impl Transport for ConnectedTransport {
-    fn statistics(&self) -> impl Statistics {
-        let transport = self.0.lock().map_err(|_| ErrorKind::Other).unwrap();
-        transport.stats
+impl Transport {
+    ///
+    /// Connect, and return, a transport described in a [`Connection`] object.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use rfham_rigs::transport::connect;
+    /// use rfham_config::connections::{BaudRate, Connection, SerialConnection};
+    ///
+    /// let connection: Connection = Connection::Serial(
+    ///     SerialConnection::new(
+    ///         "/dev/ttyUSB0",
+    ///         BaudRate::Bd38400
+    ///     )
+    /// );
+    /// let transport = connect(&connection);
+    /// ```
+    ///
+    pub fn connect(config: &Connection) -> Result<Transport, RigError> {
+        Ok(Transport::new(
+            ConnectedTransportKind::connect(config)?,
+            match config {
+                Connection::Serial(conn) => format!(
+                    "{}:{}",
+                    match conn.port() {
+                        SerialPortIdentity::Path(path) => path.display().to_string(),
+                        SerialPortIdentity::Probe(urn) => urn.to_string(),
+                    },
+                    conn.baud_rate()
+                ),
+                Connection::Ip(conn) => match conn.host() {
+                    Host::HostName(name) => format!("{}:{}", name, conn.port()),
+                    Host::Address(addr) => format!("{}:{}", addr, conn.port()),
+                },
+            },
+        ))
     }
-}
 
-impl ConnectedTransport {
     fn new(conn: ConnectedTransportKind, label: String) -> Self {
-        Self(Mutex::new(Inner {
+        Self {
             conn,
             label,
             stats: Default::default(),
-        }))
+        }
     }
 
-    #[allow(dead_code)]
-    fn read_all(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let mut inner = self.0.lock().map_err(|_| ErrorKind::Other)?;
+    ///
+    /// Writes a message to the transport.
+    ///
+    /// This method takes a reference to a `Message` and writes its bytes to the underlying
+    /// transport. It uses the `Write` trait's `write_all` method to ensure the entire message is
+    /// written, and then flushes the transport.
+    ///
+    pub fn write_message(&mut self, message: &message::Message<'_>) -> std::io::Result<()> {
+        println!(
+            "Transport::write_message sending message: {:02X?}",
+            message.as_bytes()
+        );
+        self.write_all(message.as_bytes())?;
+        self.flush()
+    }
+
+    pub fn read_all(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let expected = buf.len();
         let mut total_read = 0;
         while total_read < expected {
-            match inner.conn.read(&mut buf[total_read..]) {
+            match self.conn.read(&mut buf[total_read..]) {
                 Ok(0) => break,
                 Ok(n) => total_read += n,
                 Err(e) if e.kind() == ErrorKind::TimedOut => {
-                    inner.stats.read_timeouts += 1;
+                    self.stats.read.timeouts += 1;
                     return Err(e);
                 }
                 Err(e) => {
-                    inner.stats.read_errors += 1;
+                    self.stats.read.errors += 1;
                     return Err(e);
                 }
             }
         }
-        inner.stats.bytes_received += total_read as u64;
-        inner.stats.messages_received += 1;
+        self.stats.read.bytes += total_read as u64;
+        self.stats.read.messages += 1;
         self.log_statistics();
         Ok(total_read)
+    }
+
+    ///
+    /// Return a reference to the transport's statistics.
+    ///
+    /// This allows clients to query various metrics about the transport's usage, such as the
+    /// number of commands sent, bytes transmitted, and any errors or timeouts encountered.
+    ///
+    pub fn statistics(&self) -> impl Statistics {
+        self.stats
     }
 
     fn log_statistics(&self) {
         let log_trace_count = env::var("RFHAM_LOG_TRANSPORT_STATS_COUNT")
             .map(|v| v.parse::<u64>().unwrap_or(LOG_TRANSPORT_STATS_COUNT))
             .unwrap_or(LOG_TRANSPORT_STATS_COUNT);
-        let transport = self.0.lock().map_err(|_| ErrorKind::Other).unwrap();
-        if (transport.stats.messages_received + transport.stats.messages_sent)
-            .is_multiple_of(log_trace_count)
-        {
-            tracing::info!(
+        if (self.stats.read.messages + self.stats.write.messages).is_multiple_of(log_trace_count) {
+            info!(
                 "statistics {}, {}",
-                transport.label,
-                transport
-                    .stats
+                self.label,
+                self.stats
                     .snapshot()
                     .iter()
                     .map(u64::to_string)
@@ -377,7 +424,6 @@ impl ConnectedTransportKind {
         Ok(match connection {
             Connection::Serial(conn) => {
                 let port = to_serial_port(conn)?;
-
                 Self::Serial { port }
             }
             Connection::Ip(conn) => {
@@ -400,73 +446,76 @@ impl ConnectedTransportKind {
 
 impl Display for Stats {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "Statistics {{ Read: {}, {}, {}, {}, Write: {}, {}, {}, {} }}",
-            self.messages_received(),
-            self.bytes_received(),
-            self.read_errors(),
-            self.read_timeouts(),
-            self.messages_sent(),
-            self.bytes_sent(),
-            self.write_errors(),
-            self.write_timeouts()
-        )
+        f.debug_struct("Stats")
+            .field("read", &self.read)
+            .field("write", &self.write)
+            .finish()
+    }
+}
+
+impl Display for OperationStats {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OperationStats")
+            .field("messages", &self.messages)
+            .field("bytes", &self.bytes)
+            .field("errors", &self.errors)
+            .field("timeouts", &self.timeouts)
+            .finish()
     }
 }
 
 impl Statistics for Stats {
     #[inline(always)]
     fn messages_received(&self) -> u64 {
-        self.messages_received
+        self.read.messages
     }
 
     #[inline(always)]
     fn bytes_received(&self) -> u64 {
-        self.bytes_received
+        self.read.bytes
     }
 
     #[inline(always)]
     fn read_errors(&self) -> u64 {
-        self.read_errors
+        self.read.errors
     }
 
     #[inline(always)]
     fn read_timeouts(&self) -> u64 {
-        self.read_timeouts
+        self.read.timeouts
     }
 
     #[inline(always)]
     fn messages_sent(&self) -> u64 {
-        self.messages_sent
+        self.write.messages
     }
 
     #[inline(always)]
     fn bytes_sent(&self) -> u64 {
-        self.bytes_sent
+        self.write.bytes
     }
 
     #[inline(always)]
     fn write_errors(&self) -> u64 {
-        self.write_errors
+        self.write.errors
     }
 
     #[inline(always)]
     fn write_timeouts(&self) -> u64 {
-        self.write_timeouts
+        self.write.timeouts
     }
 
     #[inline(always)]
     fn snapshot(&self) -> [u64; 8] {
         [
-            self.messages_received,
-            self.bytes_received,
-            self.read_errors,
-            self.read_timeouts,
-            self.messages_sent,
-            self.bytes_sent,
-            self.write_errors,
-            self.write_timeouts,
+            self.read.messages,
+            self.read.bytes,
+            self.read.errors,
+            self.read.timeouts,
+            self.write.messages,
+            self.write.bytes,
+            self.write.errors,
+            self.write.timeouts,
         ]
     }
 }
@@ -486,17 +535,58 @@ fn to_socket_address(conn: &IpConnection) -> Result<Option<SocketAddr>, IoError>
     }
 }
 
-fn to_serial_port_builder(conn: &SerialConnection) -> SerialPortBuilder {
-    serialport::new(conn.path().display().to_string(), conn.baud_rate() as u32)
-        .data_bits(conn.data_bits().unwrap_or(DataBits::Eight))
-        .flow_control(conn.flow_control().unwrap_or(FlowControl::None))
-        .parity(conn.parity().unwrap_or(Parity::None))
-        .stop_bits(conn.stop_bits().unwrap_or(StopBits::One))
-        .timeout(conn.io_timeout().unwrap_or(DEFAULT_SERIAL_TIMEOUT))
+#[cfg(not(feature = "tr-usb-probe"))]
+fn probe_for_usb_device(_: &UniversalRigName) -> Result<PathBuf, RigError> {
+    panic!("Not implemented");
 }
 
-fn to_serial_port(conn: &SerialConnection) -> Result<Box<dyn SerialPort>, SerialError> {
-    to_serial_port_builder(conn).open()
+#[cfg(feature = "tr-usb-probe")]
+fn probe_for_usb_device(urn: &UniversalRigName) -> Result<PathBuf, RigError> {
+    probe::probe_for_usb_device(urn)
+}
+
+fn to_serial_port(conn: &SerialConnection) -> Result<SerialPort, RigError> {
+    let path = match conn.port() {
+        SerialPortIdentity::Path(path) => path.clone(),
+        SerialPortIdentity::Probe(urn) => probe_for_usb_device(urn)?,
+    };
+
+    let mut port = SerialPort::open(&path, |mut settings: Settings| {
+        // set_raw MUST be the first configuration applied to the serial port.
+        settings.set_raw();
+        settings.set_baud_rate(conn.baud_rate() as u32)?;
+
+        if let Some(char_size) = conn.char_size() {
+            settings.set_char_size(char_size);
+        }
+        if let Some(stop_bits) = conn.stop_bits() {
+            settings.set_stop_bits(stop_bits);
+        }
+        if let Some(parity) = conn.parity() {
+            settings.set_parity(parity);
+        }
+        if let Some(flow_control) = conn.flow_control() {
+            settings.set_flow_control(flow_control);
+        }
+        Ok(settings)
+    })?;
+
+    trace!("Serial port configuration: {:?}", port.get_configuration()?);
+
+    trace!("Setting port read and write timeouts.");
+    port.set_read_timeout(conn.read_timeout().unwrap_or(DEFAULT_SERIAL_TIMEOUT))?;
+    port.set_write_timeout(conn.write_timeout().unwrap_or(DEFAULT_SERIAL_TIMEOUT))?;
+
+    if conn.flow_control().is_none() {
+        trace!("Flow control is not set, manually asserting DTR and RTS lines.");
+        port.set_dtr(true)?;
+        port.set_rts(true)?;
+        trace!("Discarding port read and write buffers.");
+        port.discard_buffers().ok();
+        sleep(Duration::from_millis(100));
+    }
+
+    Ok(port)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -505,3 +595,8 @@ fn to_serial_port(conn: &SerialConnection) -> Result<Box<dyn SerialPort>, Serial
 
 pub mod message;
 pub use message::Message;
+
+pub mod pretty;
+
+#[cfg(feature = "tr-usb-probe")]
+mod probe;

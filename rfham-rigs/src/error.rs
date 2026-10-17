@@ -7,6 +7,7 @@ use crate::api::modes::OperatingMode;
 
 #[cfg(feature = "entity-api")]
 use rfham_core::Name;
+use rfham_iri::{UniversalRigName, UrnError};
 
 use std::{fmt::Display, num::ParseIntError, sync::PoisonError};
 use thiserror::Error;
@@ -26,11 +27,15 @@ pub enum RigError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
+    #[cfg(feature = "tr-usb-probe")]
     #[error("Serial port I/O error: {0}")]
     Serial(#[from] serialport::Error),
 
     #[error("Toml parsing error: {0}")]
     Toml(#[from] toml::de::Error),
+
+    #[error("Urn parsing error: {0}")]
+    Urn(#[from] UrnError),
 
     // --------------------------------------------------------------------------------------------
     // Pseudo-Wrapped Dependency Errors
@@ -54,6 +59,27 @@ pub enum RigError {
     #[cfg(feature = "entity-api")]
     #[error("Mode not supported by target rig; operation: {mode}, rig: {rig_name}")]
     UnsupportedMode { mode: OperatingMode, rig_name: Name },
+
+    // --------------------------------------------------------------------------------------------
+    // Protocol Errors
+    // --------------------------------------------------------------------------------------------
+    #[error("Invalid value for bus address: {value}")]
+    InvalidBusAddress { value: u8 },
+
+    #[error("Invalid value for bus addresses: {to_and_from:?}")]
+    InvalidBusAddressPair { to_and_from: (u8, u8) },
+
+    #[error("Protocol received a bad command request")]
+    ProtocolBadCommand,
+
+    #[error("Protocol encountered a communication error")]
+    ProtocolCommunicationError,
+
+    #[error("Protocol encountered a buffer overflow error")]
+    ProtocolBufferOverflow,
+
+    #[error("Protocol encountered an invalid frame")]
+    InvalidProtocolFraming,
 
     // --------------------------------------------------------------------------------------------
     // Argument Validation Errors
@@ -93,6 +119,21 @@ pub enum RigError {
     InvalidResponseTerminator { expecting: Vec<u8> },
 
     // --------------------------------------------------------------------------------------------
+    // Transport Layer Errors
+    // --------------------------------------------------------------------------------------------
+    #[error(
+        "USB device not found with vendor ID {vendor_id:#06X} and product ID {product_id:#06X}, interface {interface:?}"
+    )]
+    UsbDeviceNotFound {
+        vendor_id: u16,
+        product_id: u16,
+        interface: Option<u8>,
+    },
+
+    #[error("USB probe not configured or not possible for URN {urn}")]
+    UsbProbeNotPossible { urn: UniversalRigName },
+
+    // --------------------------------------------------------------------------------------------
     // Response Parsing (Lower Level) Errors
     // --------------------------------------------------------------------------------------------
     #[error(
@@ -104,6 +145,14 @@ pub enum RigError {
         "Invalid string representation for enum type {type_name}, not a known variant; could not parse {value:?}"
     )]
     ParseEnum {
+        type_name: &'static str,
+        value: String,
+    },
+
+    #[error(
+        "Invalid numeric representation for enum type {type_name}, could not map `{value}` to a known variant"
+    )]
+    EnumRepr {
         type_name: &'static str,
         value: String,
     },

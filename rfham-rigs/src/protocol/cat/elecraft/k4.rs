@@ -2177,7 +2177,7 @@ impl CommandWithResponse for GetVfoAModeAlternates {
     }
 
     fn parse(&self, message: &Message<'_>) -> Result<Vec<u8>, RigError> {
-        let d = validate_response(message.as_bytes(), self.command_id(), 0)?;
+        let d = validate_response(message.as_bytes(), self.command_id())?;
         bytes_to_vec(d)
     }
 }
@@ -2194,7 +2194,7 @@ impl CommandWithResponse for GetVfoBModeAlternates {
     }
 
     fn parse(&self, message: &Message<'_>) -> Result<Vec<u8>, RigError> {
-        let d = validate_response(message.as_bytes(), self.command_id(), 0)?;
+        let d = validate_response(message.as_bytes(), self.command_id())?;
         bytes_to_vec(d)
     }
 }
@@ -2270,11 +2270,7 @@ impl CommandWithResponse for GetVfoAManualNotchSettings {
     }
 
     fn parse(&self, message: &Message<'_>) -> Result<ManualNotch, RigError> {
-        let d = validate_response(
-            message.as_bytes(),
-            self.command_id(),
-            self.expected_response_length(),
-        )?;
+        let d = validate_response(message.as_bytes(), self.command_id())?;
         Ok(ManualNotch {
             state: d[0] == b'1',
             offset_hz: parse_signed_hz_4(&d[2..7])?,
@@ -2294,11 +2290,7 @@ impl CommandWithResponse for GetVfoBManualNotchSettings {
     }
 
     fn parse(&self, message: &Message<'_>) -> Result<ManualNotch, RigError> {
-        let d = validate_response(
-            message.as_bytes(),
-            self.command_id(),
-            self.expected_response_length(),
-        )?;
+        let d = validate_response(message.as_bytes(), self.command_id())?;
         Ok(ManualNotch {
             state: d[0] == b'1',
             offset_hz: parse_signed_hz_4(&d[2..7])?,
@@ -2334,11 +2326,7 @@ impl CommandWithResponse for GetVfoANoiseReductionSettings {
     }
 
     fn parse(&self, message: &Message<'_>) -> Result<NoiseReduction, RigError> {
-        let d = validate_response(
-            message.as_bytes(),
-            self.command_id(),
-            self.expected_response_length(),
-        )?;
+        let d = validate_response(message.as_bytes(), self.command_id())?;
         Ok(NoiseReduction {
             state: d[0] == b'1',
             level: d[1] - b'0',
@@ -2358,11 +2346,7 @@ impl CommandWithResponse for GetVfoBNoiseReductionSettings {
     }
 
     fn parse(&self, message: &Message<'_>) -> Result<NoiseReduction, RigError> {
-        let d = validate_response(
-            message.as_bytes(),
-            self.command_id(),
-            self.expected_response_length(),
-        )?;
+        let d = validate_response(message.as_bytes(), self.command_id())?;
         Ok(NoiseReduction {
             state: d[0] == b'1',
             level: d[1] - b'0',
@@ -2476,11 +2460,7 @@ impl CommandWithResponse for GetRepeaterOffset {
     }
 
     fn parse(&self, message: &Message<'_>) -> Result<RepeaterOffset, RigError> {
-        let d = validate_response(
-            message.as_bytes(),
-            self.command_id(),
-            self.expected_response_length(),
-        )?;
+        let d = validate_response(message.as_bytes(), self.command_id())?;
         Ok(RepeaterOffset {
             direction: RepeaterOffsetDirection::from_repr(d[0]).ok_or(
                 RigError::InvalidArgumentValue {

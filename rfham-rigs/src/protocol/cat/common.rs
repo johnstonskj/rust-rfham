@@ -8,12 +8,8 @@
 //! own programmer's reference before relying on a command from this module.
 //!
 
-use crate::{
-    error::{
-        RigError, invalid_response_command_id, invalid_response_data, invalid_response_length,
-        invalid_response_terminator,
-    },
-    protocol::cat::MESSAGE_TERMINATOR,
+use crate::error::{
+    RigError, invalid_response_command_id, invalid_response_data, invalid_response_length,
 };
 use core::fmt::Display;
 use num::{FromPrimitive, Integer, Signed, Unsigned};
@@ -36,19 +32,9 @@ pub(crate) const ASCII_DIGIT_ONE: u8 = b'1';
 pub(crate) fn validate_response<'a>(
     bytes_read: &'a [u8],
     command_id: &[u8],
-    expected_value_len: usize,
 ) -> Result<&'a [u8], RigError> {
-    let expected_read_len = expected_value_len + command_id.len() + 1;
-    if bytes_read.len() != expected_read_len {
-        Err(invalid_response_length(expected_read_len, bytes_read.len()))
-    } else if !bytes_read.starts_with(command_id) {
-        error!(
-            "Invalid response command id in {}",
-            dbg_string_from_ascii(bytes_read)
-        );
+    if !bytes_read.starts_with(command_id) {
         Err(invalid_response_command_id(command_id))
-    } else if !bytes_read.ends_with(&[MESSAGE_TERMINATOR]) {
-        Err(invalid_response_terminator(b";"))
     } else {
         Ok(&bytes_read[command_id.len()..bytes_read.len() - 1])
     }

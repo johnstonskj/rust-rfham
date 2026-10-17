@@ -14,17 +14,16 @@ use crate::{
     error::RigError,
     transport::{Message, Transport},
 };
-use core::{
-    fmt::{Debug, Display},
-    str::FromStr,
-};
+use core::{fmt::Debug, time::Duration};
 use rfham_iri::UniversalRigName;
-use serde::{Deserialize, Serialize};
-use std::iter;
-use tracing::{error, trace};
+use std::{
+    io::{ErrorKind, Read, Write},
+    thread,
+};
+use tracing::{error, info, trace, warn};
 
 // ------------------------------------------------------------------------------------------------
-// Public Types
+// Public Traits
 // ------------------------------------------------------------------------------------------------
 
 ///
@@ -35,8 +34,6 @@ use tracing::{error, trace};
 /// *message*, a byte vector, that is sent to the device.
 ///
 pub trait Command: Debug {
-    const MESSAGE_TERMINATOR: u8;
-
     fn command_id(&self) -> &[u8];
 
     ///
@@ -63,14 +60,13 @@ pub trait Command: Debug {
         Ok(())
     }
 
+    ///
+    /// Return the complete set of arguments for this command as a byte vector.
+    /// Returns `None` if the command has no arguments.
+    ///
     fn argument_bytes(&self) -> Result<Option<Vec<u8>>, RigError> {
         Ok(None)
     }
-
-    ///
-    /// Return any bytes used as a preamble, or protocol identifier before the command id.
-    ///
-    fn message_preamble(&self) -> Option<&[u8]>;
 
     ///
     /// Convert this command to a message that can be sent to the device.
@@ -83,43 +79,148 @@ pub trait Command: Debug {
 /// and provides the necessary methods to handle the response.
 ///
 pub trait CommandWithResponse: Command {
-    type Response;
+    ///
+    /// The type of the parsed response returned by the [`parse`] method.
+    type Response: Debug;
 
     ///
-    /// Returns the exoected length of the data in the response body.
+    /// Returns the expected length of the data in the response body.
+    ///
+    /// If this method returns zero the protocol handcler *may* choose not to call
+    /// the `parse` method.
     ///
     fn expected_response_length(&self) -> usize {
         0
     }
 
     ///
-    /// Returns the overall length of the response message, including the preamble, command id,
-    /// response body, and terminator.
+    /// Parse the response message from a validated [`Message`] object.
     ///
-    fn overall_response_message_length(&self) -> usize {
-        self.message_preamble().map_or(0, |p| p.len())
-            + self.command_id().len()
-            + self.expected_response_length()
-            + 1
-    }
-
+    /// This message has already been validated by the [`ResponseMessageValidator`]
+    /// and has also had any protocol preamble and terminator removed.
     ///
-    /// Parse the response message from a [`Message`] object.
-    ///
-    fn parse(&self, message: &Message<'_>) -> Result<Self::Response, RigError>;
+    fn parse(&self, message: &Response<Message<'_>>) -> Result<Response<Self::Response>, RigError>;
 }
 
-///
-/// TBD
-///
-pub trait ProtocolHandler {
+pub trait ResponseMessageValidator: Debug {
+    type ResponseType: Debug;
+
+    ///
+    /// Called by the [`Protocol::receive`](#method.receive) method to decode
+    /// a message buffer into an optional [`Message`] object.
+    ///
+    /// Specifically, the implementation should follow the rules:
+    ///
+    /// 1. If the message is a protocol-specific success message, return `Ok(None)`.
+    /// 2. If the message is a protocol-specific error message, return `Err(RigError)`,
+    ///    translating to the appropriate `RigError` variant.
+    /// 3. If the message is an echo of a previously sent command, it should be ignored
+    ///    and `Ok(None)` returned.
+    /// 4. If the message is a valid message response, it should be returned as
+    ///    `Ok(Some(Message))`.
+    /// 5. If the message cannot be decoded, `Err(RigError)` should be returned.
+    ///
+    /// **Note**: the byte slice provided has already had any protocol-specific framing
+    /// (preamble and terminator) removed.
+    ///
+    fn validate(
+        &self,
+        protocol: &Protocol,
+        frame: Vec<u8>,
+    ) -> Result<Response<Self::ResponseType>, RigError>;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Public Types
+// ------------------------------------------------------------------------------------------------
+
+#[derive(Debug)]
+pub struct Protocol {
+    // ========== connected rig ==========
+    rig_name: UniversalRigName,
+    // ========== transport connection ==========
+    port: Transport,
+    // ========== protocol timing configuration ==========
+    post_write_delay: Duration,
+    read_partial_delay: Duration,
+    // ========== protocol state management ==========
+    last_message_sent: Vec<u8>,
+    last_message_received: Vec<u8>,
+    // ========== protocol-specific components ==========
+    message_preamble: Vec<u8>,
+    message_terminator: Vec<u8>,
+    minimum_message_length: usize,
+    validator: Box<dyn ResponseMessageValidator>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Response<T> {
+    Ok,
+    Echo,
+    Reply(T),
+    TimedOut,
+}
+
+// ------------------------------------------------------------------------------------------------
+// Implementations
+// ------------------------------------------------------------------------------------------------
+
+const NO_DELAY: Duration = Duration::from_millis(0);
+
+impl Protocol {
+    pub fn new(
+        port: Transport,
+        rig_name: UniversalRigName,
+        validator: Box<dyn ResponseMessageValidator<ResponseType = Message<'_>>>,
+    ) -> Self {
+        info!("CivWrapper::new(..., {rig_name:?})");
+        assert!(rig_name.is_rig(), "UniversalRigName must be a rig name");
+        Self {
+            rig_name,
+            port,
+            post_write_delay: Duration::from_millis(0),
+            read_partial_delay: Duration::from_millis(0),
+            last_message_sent: Vec::new(),
+            last_message_received: Vec::new(),
+            message_preamble: Vec::new(),
+            message_terminator: Vec::new(),
+            minimum_message_length: 0,
+            validator,
+        }
+    }
+
+    pub fn with_post_write_delay(mut self, delay: Duration) -> Self {
+        self.post_write_delay = delay;
+        self
+    }
+
+    pub fn with_read_partial_delay(mut self, delay: Duration) -> Self {
+        self.read_partial_delay = delay;
+        self
+    }
+
+    pub fn with_message_preamble(mut self, preamble: Vec<u8>) -> Self {
+        self.message_preamble = preamble;
+        self
+    }
+
+    pub fn with_message_terminator(mut self, terminator: Vec<u8>) -> Self {
+        self.message_terminator = terminator;
+        self
+    }
+
+    pub fn with_minimum_message_length(mut self, length: usize) -> Self {
+        self.minimum_message_length = length;
+        self
+    }
+
     ///
     /// First send a message using the [`send`](#tymethod.send) method, and if this succeeds, return
     /// the value of the [`receive`](#tymethod.receive) method. This method also uses the type
     /// signature to also convert from the lower-level method's return type of `Vec<u8>` to a
     /// response object that implements [`CommandWithResponse`].
     ///
-    fn send_and_receive<C>(&mut self, command: C) -> Result<Option<C::Response>, RigError>
+    pub fn send_and_receive<C>(&mut self, command: C) -> Result<Response<C::Response>, RigError>
     where
         C: Command + CommandWithResponse,
     {
@@ -128,373 +229,173 @@ pub trait ProtocolHandler {
         command.validate()?;
 
         self.send(&command)?;
-
-        if let Some(response) = self.receive()? {
-            Ok(Some(command.parse(&response)?))
-        } else {
-            Ok(None)
+        match self.receive() {
+            Err(e) => Err(e),
+            Ok(Response::Reply(response)) => Ok(Response::Reply(command.parse(&response)?)),
+            Ok(Response::Echo) => Ok(Response::Echo),
+            Ok(Response::TimedOut) => Ok(Response::TimedOut),
+            Err(e) => Err(e),
         }
     }
 
     ///
     /// Send the command provided.
     ///
-    fn send<C>(&mut self, command: &C) -> Result<(), RigError>
+    pub fn send<C>(&mut self, command: &C) -> Result<(), RigError>
     where
-        C: Command;
+        C: Command,
+    {
+        info!(
+            "ProtocolHandler::send({command:?}) with post_write_delay: {:?}",
+            self.post_write_delay()
+        );
+        let message = command.to_message()?;
 
-    ///
-    /// Attempt to receive a message. If successfull it returns a
-    ///
-    fn receive(&mut self) -> Result<Option<Message<'_>>, RigError>;
+        let message_buffer: Vec<u8> = self
+            .message_preamble()
+            .iter()
+            .copied()
+            .chain(message.as_bytes().iter().copied())
+            .chain(self.message_terminator().iter().copied())
+            .collect();
 
-    ///
-    /// Handle a synatx error, i.e. badly formed message, *or* a state error, i.e. unexpected
-    /// message.
-    ///
-    fn handle_syntax_or_state_error(&mut self) -> Result<Vec<u8>, RigError> {
-        error!("ProtocolHandler::handle_syntax_or_state_error() IGNORED");
-        todo!()
+        info!("ProtocolHandler::sending {message_buffer:02X?}");
+        self.port.write_all(&message_buffer)?;
+
+        self.last_message_sent = message.to_vec();
+
+        if self.post_write_delay() > NO_DELAY {
+            thread::sleep(self.post_write_delay());
+        }
+
+        Ok(())
     }
 
     ///
-    /// Handle a transport-specific communication failure.
+    /// Attempt to receive a message. If successful it returns a [`Message`] object wrapped in `Some`.
     ///
-    fn handle_communication_error(&mut self) -> Result<Vec<u8>, RigError> {
-        error!("ProtocolHandler::handle_communication_error() IGNORED");
-        todo!()
+    pub fn receive<'a>(&mut self) -> Result<Response<Message<'a>>, RigError> {
+        trace!(
+            "ProtocolHandler::receive() with read_partial_delay: {:?}",
+            self.read_partial_delay
+        );
+        let mut response = [0u8; 64];
+        let mut total_length = 0;
+        let preamble_length = self.message_preamble().len();
+        let terminator_length = self.message_terminator().len();
+        let min_response_length =
+            preamble_length + self.minimum_message_length() + terminator_length;
+
+        loop {
+            match self.port.read(&mut response[total_length..]) {
+                Ok(length) if (total_length + length) >= min_response_length => {
+                    info!(
+                        "ProtocolHandler::receive: read {length} (total: {}) bytes => {:02X?}",
+                        total_length + length,
+                        &response[total_length..total_length + length]
+                    );
+                    total_length += length;
+                    if !response[..total_length].starts_with(self.message_preamble()) {
+                        error!("ProtocolHandler::receive: received message with invalid preamble",);
+                        return Err(RigError::InvalidProtocolFraming);
+                    }
+                    if !response[..total_length].ends_with(self.message_terminator()) {
+                        error!(
+                            "ProtocolHandler::receive: received message with invalid terminator",
+                        );
+                        return Err(RigError::InvalidProtocolFraming);
+                    }
+                    break;
+                }
+                Ok(_) => {
+                    warn!("ProtocolHandler::receive read 0 bytes, retrying");
+                }
+                Err(e) if e.kind() == ErrorKind::TimedOut => {
+                    info!("ProtocolHandler::receive timed out");
+                    return Ok(Response::TimedOut);
+                }
+                Err(e) => {
+                    error!("ProtocolHandler::receive encountered a read error: {:?}", e);
+                    return Err(e.into());
+                }
+            }
+            if self.read_partial_delay > NO_DELAY {
+                thread::sleep(self.read_partial_delay);
+            }
+        }
+
+        info!("ProtocolHandler::receive; calling protocol-specific validator",);
+        self.validator.validate(
+            self,
+            response[preamble_length..total_length - terminator_length].to_vec(),
+        )
     }
 
     ///
-    /// Handle a buffer overflow error reported by the transport or protocol.
+    /// Return any bytes used as a preamble, or protocol identifier before the command id.
     ///
-    fn handle_buffer_overflow_error(&mut self) -> Result<Vec<u8>, RigError> {
-        error!("ProtocolHandler::handle_buffer_overflow_error() IGNORED");
-        todo!()
+    pub const fn message_preamble(&self) -> &[u8] {
+        self.message_preamble.as_slice()
+    }
+
+    ///
+    /// Return any bytes used as a terminator after the command and its arguments.
+    ///
+    pub const fn message_terminator(&self) -> &[u8] {
+        self.message_terminator.as_slice()
+    }
+
+    ///
+    /// Return the minimum length of a valid message for this protocol, excluding any
+    /// protocol preamble or terminator bytes.
+    ///
+    pub const fn minimum_message_length(&self) -> usize {
+        self.minimum_message_length
     }
 
     ///
     /// Return the underlying connection this handler reads and writes to.
     ///
-    fn port(&mut self) -> &mut impl Transport;
+    pub const fn port(&mut self) -> &mut Transport {
+        &mut self.port
+    }
 
     ///
     /// Return the name of the currently connected rig.
     ///
-    fn rig_name(&self) -> &UniversalRigName;
-}
-
-// ------------------------------------------------------------------------------------------------
-// Public Types
-// ------------------------------------------------------------------------------------------------
-
-///
-/// In general protocols commands treat frequency values as unsigned integers in Hertz, there are no
-/// fractional component.
-///
-/// This type translates to/from the `rfham_core::Frequency` type, which is a  floating-point value
-/// in Hertz, loosing any fractional precision.
-///
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize,
-)]
-pub struct Frequency(u64);
-
-///
-/// There are some protocol commands that treat frequency values as signed integers in Hertz,
-/// similar to the unsigned [`Frequency`] type, but with a sign bit.
-///
-/// One significant difference between [`SignedFrequency`] and the underlying [`i64`] is that the
-/// sign indicator is *always* expressed in the serialized form even for positive values.
-///
-/// Additionally, the Elecraft protocol allows a space character `' '` to be used as a sign
-/// indicator for positive values, which is not supported by the implementation of `FromStr`.
-///
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize,
-)]
-pub struct SignedFrequency(i64);
-
-// ------------------------------------------------------------------------------------------------
-// Implementations
-// ------------------------------------------------------------------------------------------------
-
-impl Display for Frequency {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let as_string = self.0.to_string();
-        let digits = as_string.len();
-        if f.alternate() {
-            if digits > 12 {
-                // THz
-                write!(
-                    f,
-                    "{}.{}.{}.{}.{}",
-                    &as_string[..digits - 12],
-                    &as_string[digits - 12..digits - 9],
-                    &as_string[digits - 9..digits - 6],
-                    &as_string[digits - 6..digits - 3],
-                    &as_string[digits - 3..]
-                )
-            } else if digits > 9 {
-                // GHz
-                write!(
-                    f,
-                    "{}.{}.{}.{}",
-                    &as_string[..digits - 9],
-                    &as_string[digits - 9..digits - 6],
-                    &as_string[digits - 6..digits - 3],
-                    &as_string[digits - 3..]
-                )
-            } else if digits > 6 {
-                // MHz
-                write!(
-                    f,
-                    "{}.{}.{}",
-                    &as_string[..digits - 6],
-                    &as_string[digits - 6..digits - 3],
-                    &as_string[digits - 3..]
-                )
-            } else if digits > 3 {
-                // kHz
-                write!(
-                    f,
-                    "{}.{}",
-                    &as_string[..digits - 3],
-                    &as_string[digits - 3..]
-                )
-            } else {
-                // Hz
-                write!(f, "{}", as_string)
-            }
-        } else {
-            write!(f, "{}", as_string)
-        }
+    pub const fn rig_name(&self) -> &UniversalRigName {
+        &self.rig_name
     }
-}
 
-impl From<rfham_core::Frequency> for Frequency {
-    fn from(frequency: rfham_core::Frequency) -> Self {
-        let hertz = frequency.as_hertz();
-        Self(hertz as u64)
-    }
-}
-
-impl From<Frequency> for rfham_core::Frequency {
-    fn from(frequency: Frequency) -> Self {
-        rfham_core::Frequency::hertz(frequency.0 as f64)
-    }
-}
-
-impl From<u64> for Frequency {
-    fn from(value: u64) -> Self {
-        Self(value)
-    }
-}
-
-impl From<Frequency> for u64 {
-    fn from(frequency: Frequency) -> u64 {
-        frequency.0
-    }
-}
-
-impl FromStr for Frequency {
-    type Err = RigError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let value = u64::from_str(s).map_err(|e| RigError::ParseFrequency {
-            value: s.to_string(),
-            error: e,
-        })?;
-        Ok(Self(value))
-    }
-}
-
-impl TryFrom<&[u8]> for Frequency {
-    type Error = RigError;
-
-    fn try_from(value: &[u8]) -> Result<Self, Self::Error> {
-        let string = cat::common::string_from_ascii(value)?;
-        let frequency = u64::from_str(&string).map_err(|e| RigError::ParseFrequency {
-            value: string,
-            error: e,
-        })?;
-        Ok(Self(frequency))
-    }
-}
-
-impl From<Frequency> for Vec<u8> {
-    fn from(frequency: Frequency) -> Vec<u8> {
-        format!("{:011}", frequency.0).into_bytes()
-    }
-}
-
-impl Frequency {
     ///
-    /// Return the underlying value as an unsigned integer representing the frequency in Hertz.
+    /// Return the delay duration to wait after a partial read, assuming that the
+    /// radio is busy; this tends to be a small duration in the tens of milliseconds.
     ///
-    #[inline(always)]
-    pub const fn value(&self) -> u64 {
-        self.0
+    pub const fn read_partial_delay(&self) -> Duration {
+        self.read_partial_delay
     }
 
-    #[inline(always)]
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.to_bytes_with_floor(0)
-    }
-
-    pub fn to_string_with_floor(&self, floor: usize) -> String {
-        let string = self.to_string();
-        if floor > 0 {
-            assert!(floor <= string.len());
-            (string[0..string.len() - floor]).to_string()
-        } else {
-            string
-        }
-    }
-
-    pub fn to_bytes_with_floor(&self, floor: usize) -> Vec<u8> {
-        self.to_string_with_floor(floor)
-            .chars()
-            .map(|c| c as u8 - b'0')
-            .collect()
-    }
-}
-
-// ------------------------------------------------------------------------------------------------
-
-impl Display for SignedFrequency {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.0.is_negative() {
-            write!(f, "{}", self.0)
-        } else {
-            write!(f, "+{}", self.0)
-        }
-    }
-}
-
-impl From<rfham_core::Frequency> for SignedFrequency {
-    fn from(frequency: rfham_core::Frequency) -> Self {
-        let hertz = frequency.as_hertz();
-        Self(hertz as i64)
-    }
-}
-
-impl From<SignedFrequency> for rfham_core::Frequency {
-    fn from(frequency: SignedFrequency) -> Self {
-        rfham_core::Frequency::hertz(frequency.0 as f64)
-    }
-}
-
-impl From<i64> for SignedFrequency {
-    fn from(value: i64) -> Self {
-        Self(value)
-    }
-}
-
-impl From<SignedFrequency> for i64 {
-    fn from(frequency: SignedFrequency) -> i64 {
-        frequency.0
-    }
-}
-
-impl FromStr for SignedFrequency {
-    type Err = RigError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        // Note, FromStr allows leading '+' characters.
-        let value = i64::from_str(s).map_err(|e| RigError::ParseFrequency {
-            value: s.to_string(),
-            error: e,
-        })?;
-        Ok(Self(value))
-    }
-}
-
-impl TryFrom<&[u8]> for SignedFrequency {
-    type Error = RigError;
-
-    fn try_from(value: &[u8]) -> Result<Self, Self::Error> {
-        let string = cat::common::string_from_ascii(value)?;
-        let frequency = i64::from_str(&string).map_err(|e| RigError::ParseFrequency {
-            value: string,
-            error: e,
-        })?;
-        Ok(Self(frequency))
-    }
-}
-
-impl From<SignedFrequency> for Vec<u8> {
-    fn from(frequency: SignedFrequency) -> Vec<u8> {
-        format!(
-            "{}{:011}",
-            if frequency.0.is_negative() { '-' } else { '+' },
-            frequency.0.abs()
-        )
-        .into_bytes()
-    }
-}
-
-impl SignedFrequency {
     ///
-    /// Return the underlying value as a signed integer representing the frequency in Hertz.
+    /// Return the delay duration to wait after writing a message, assuming that the
+    /// radio will take time to process the message before responding; this tends to
+    /// be a small duration in the tens of milliseconds.
     ///
-    #[inline(always)]
-    pub const fn value(&self) -> i64 {
-        self.0
+    pub const fn post_write_delay(&self) -> Duration {
+        self.post_write_delay
     }
 
-    #[inline(always)]
-    pub const fn is_negative(&self) -> bool {
-        self.0.is_negative()
+    ///
+    /// Return the last message sent by this protocol handler, without framing bytes.
+    ///
+    pub const fn last_message_sent(&self) -> &[u8] {
+        self.last_message_sent.as_slice()
     }
 
-    #[inline(always)]
-    pub const fn is_positive(&self) -> bool {
-        self.0.is_positive()
-    }
-
-    #[inline(always)]
-    pub const fn abs(&self) -> i64 {
-        self.0.abs()
-    }
-
-    #[inline(always)]
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.to_bytes_with_floor(0)
-    }
-
-    pub fn to_string_with_floor(&self, floor: usize) -> String {
-        let string = self.to_string();
-        if floor > 0 {
-            assert!(floor <= string.len());
-            (string[0..string.len() - floor]).to_string()
-        } else {
-            string
-        }
-    }
-
-    pub fn to_bytes_with_floor(&self, floor: usize) -> Vec<u8> {
-        if self.is_negative() {
-            iter::once(b'-')
-        } else {
-            iter::once(b'+')
-        }
-        .chain(
-            self.to_string_with_floor(floor)
-                .chars()
-                .skip(1)
-                .map(|c| c as u8 - b'0'),
-        )
-        .collect()
-    }
-
-    #[inline(always)]
-    pub fn as_frequency(&self) -> Option<rfham_core::Frequency> {
-        if self.0.is_negative() {
-            None
-        } else {
-            Some(rfham_core::Frequency::hertz(self.0 as f64))
-        }
+    ///
+    /// Return the last message received by this protocol handler, without framing bytes.
+    ///
+    pub const fn last_message_received(&self) -> &[u8] {
+        self.last_message_received.as_slice()
     }
 }
 
@@ -504,6 +405,9 @@ impl SignedFrequency {
 
 #[macro_use]
 mod macros;
+
+pub mod frequency;
+pub use frequency::{Frequency, SignedFrequency};
 
 #[cfg(feature = "proto-cat")]
 pub mod cat;

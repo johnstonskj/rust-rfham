@@ -22,7 +22,9 @@ default = ["transport", "protocol", "elecraft"]
 transport = ["tr-serial", "tr-ip"]
 
 ## Enables the serial port transport layer.
-tr-serial = ["serialport"]
+tr-serial = ["serial2",]
+
+tr-usb-probe = ["serialport"]
 
 ## Enables the TCP/IP transport layer.
 tr-ip = []
@@ -82,7 +84,7 @@ p3 = []
 px3 = []
 
 ## Enables *all* supported CI-V implementations.
-proto-civ = []
+proto-civ = ["icom", "colored"]
 
 ## Enables *all* supported Icom transceivers, tuners, and amplifiers.
 icom = ["ic-705"]
@@ -109,9 +111,11 @@ rfham-iri = { version = "0.1.0", path = "../rfham-iri" }
 rfham-itu = { version = "0.1.2", path = "../rfham-itu" }
 
 chrono = { workspace = true }
+colored = { workspace = true, optional = true }
 document-features = { workspace = true }
 num = { workspace = true }
 serde = { workspace = true }
+serial2 = { workspace = true, optional = true }
 serialport = { workspace = true, optional = true }
 strum = { workspace = true }
 thiserror = { workspace = true }
@@ -119,6 +123,7 @@ toml = { workspace = true }
 tracing = { workspace = true }
 
 pastey = "0.2.3"
+
 
 # Security overrides
 h2 = "0.4.16"

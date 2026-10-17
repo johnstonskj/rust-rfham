@@ -9,9 +9,11 @@
 //! ```
 //!
 
-use crate::{
-    AnalogVoiceMode, DataMode, DigitalVoiceMode, MorseMode, OperatingMode,
-    protocol::{Filter, Frequency, civ::BcdString},
+use core::str::FromStr;
+
+use crate::protocol::{
+    Frequency,
+    civ::{BcdString, BusAddress},
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -22,43 +24,207 @@ use crate::{
 // Public Types
 // ------------------------------------------------------------------------------------------------
 
-define_command!(
-    "Do..." => SendFrequencyData {
+pub const DEFAULT_BUS_ADDRESS: BusAddress = BusAddress::new(0xA4);
+
+define_civ_command!(
+    "Send the frequency data (transceive)." => SendTransceiveFrequency {
         frequency: Frequency
     }
 );
 
-define_command!(
-    "Do..." => SendModeData {
-        mode: OperatingMode
+define_civ_command!(
+    "Send the mode data (transceive)." => SendTransceiveMode {
+        mode: OperatingModeAndFilter
     }
 );
 
-define_command!("Do..." => ReadBandEdgeFrequencies);
-
-define_command!("Do..." => ReadOperatingFrequency);
-
-define_command!("Do..." => ReadOperatingMode);
-
-define_command!(
-    "Do...",
-    SendOperatingFrequency {
-        frequency: Frequency
+define_command_struct!(
+    "Operating Mode.
+    
+Filter setting, can be skipped with command 01 (`SendTransceiveFrequency`)` and `SetOperatingMode`.
+In that case, “FIL1” is selected with command 01 and the default filter setting of the operating
+mode is automatically selected with command 06." => OperatingModeAndFilter {
+        mode: OperatingMode,
+        filter: Option<FilterSetting>
     }
 );
 
-define_command!(
-    "Do...",
-    SendOperatingMode {
-        mode: OperatingModeData
+impl Default for OperatingModeAndFilter {
+    fn default() -> Self {
+        Self {
+            mode: OperatingMode::Fm,
+            filter: None,
+        }
     }
-);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OperatingModeData {
-    mode: OperatingMode,
-    filter: Option<Filter>,
 }
+
+define_command_enum!(
+    "IC-705 Operating modes" => OperatingMode {
+        "Lower Sideband" => Lsb = 0,
+        "Upper Sideband" => Usb = 1,
+        "Amplitude Modulation" => Am = 2,
+        "Continuous Wave" => Cw = 3,
+        "Radio Teletype" => Rtty = 4,
+        "Frequency Modulation" => Fm = 5,
+        "Wideband FM" => Wfm = 6,
+        "Reverse CW" => CwR = 7,
+        "Reverse Teletype" => RttyR = 8,
+        "Digital Voice" => Dv = 17
+    }
+);
+
+define_command_enum!(
+    "IC-705 Filter settings" => FilterSetting {
+        "FIL1" => Fil1 = 1,
+        "FIL2" => Fil2 = 2,
+        "FIL3" => Fil3 = 3
+    }
+);
+
+// ------------------------------------------------------------------------------------------------
+
+define_civ_command!("Read the band edge frequencies." => GetBandEdgeFrequencies);
+
+// ------------------------------------------------------------------------------------------------
+
+define_civ_command!("Read the operating frequency." => GetOperatingFrequency);
+
+define_civ_command!(
+    "Set the operating frequency." => SetOperatingFrequency {
+        frequency: Frequency
+    }
+);
+
+// ------------------------------------------------------------------------------------------------
+
+define_civ_command!("Read the operating mode." => GetOperatingMode);
+
+define_civ_command!(
+    "Set the operating mode." => SetOperatingMode {
+        mode: OperatingModeAndFilter
+    }
+);
+
+// ------------------------------------------------------------------------------------------------
+
+define_civ_command!(
+    "Select VFO A." => SelectVfoA
+);
+
+define_civ_command!(
+    "Select VFO B." => SelectVfoB
+);
+
+define_civ_command!(
+    "Equalize VFO A and VFO B.
+    
+When the split frequency operation is OFF in the Memory mode or the Call channel mode,
+“FA” (NG) is returned." => EqualizeVfoAandVfoB
+);
+
+define_civ_command!(
+    "Exchange VFO A and VFO B.
+    
+When the split frequency operation is OFF in the Memory mode or the Call channel mode,
+“FA” (NG) is returned." => ExchangeVfoAandVfoB
+);
+
+// ------------------------------------------------------------------------------------------------
+
+define_civ_command!(
+    "Select the Memory channel.
+    
+Value: `0000`-`0099`; call channels:
+
+- `0000` (`144C1`),
+- `0001` (`144C2`),
+- `0002` (`430C1`),
+- `0003` (`430C2`)" => SelectMemoryChannel {
+        channel: u16
+    }
+);
+
+define_civ_command!(
+    "Select the Memory group.
+    
+Value: `0000`-`0099`; call channel group: `0100`." => SelectMemoryGroup {
+        group: u16
+    }
+);
+
+// ------------------------------------------------------------------------------------------------
+
+define_civ_command!(
+    "Write VFO settings to memory." => WriteVfoToMemory {
+        group: u16
+    }
+);
+
+// ------------------------------------------------------------------------------------------------
+
+define_civ_command!(
+    "Copy memory values to VFO." => CopyMemoryToVfo {
+        group: u16
+    }
+);
+
+// ------------------------------------------------------------------------------------------------
+
+define_civ_command!(
+    "Clear memory settings." => ClearMemory {
+        group: u16
+    }
+);
+
+// ------------------------------------------------------------------------------------------------
+
+define_civ_command!(
+    "Read frequency offset." => GetFrequencyOffset
+);
+
+define_civ_command!(
+    "Send frequency offset." => SetFrequencyOffset {
+        set: Frequency
+    }
+);
+
+// ------------------------------------------------------------------------------------------------
+
+define_civ_command!(
+    "Cancel the scan." => CancelScan
+);
+
+define_civ_command!(
+    "Start a Programmed/memory scan." => StartProgrammedMemoryScan
+);
+
+define_civ_command!(
+    "Start a Programmed scan." => StartProgrammedScan
+);
+
+define_civ_command!(
+    "Start a ∂F scan." => StartDeltaFrequencyScan
+);
+
+define_civ_command!(
+    "Start a Fine Programmed scan." => StartFineProgrammedScan
+);
+
+define_civ_command!(
+    "Start a Fine ∂F scan." => StartFineDeltaFrequencyScan
+);
+
+define_civ_command!(
+    "Start a Memory scan." => StartMemoryScan
+);
+
+define_civ_command!(
+    "Start a Select Memory scan." => StartSelectMemoryScan
+);
+
+define_civ_command!(
+    "Start a Mode Select scan." => StartModeSelectScan
+);
 
 // ------------------------------------------------------------------------------------------------
 // Public Function
@@ -76,67 +242,150 @@ pub struct OperatingModeData {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl_command!(
-    SendFrequencyData => 0x00
+impl_civ_command!(
+    SendTransceiveFrequency => 0x00
 );
 
-impl_command!(
-    SendModeData => 0x01
+impl_civ_command!(
+    SendTransceiveMode => 0x01
 );
 
-impl_command!(
-    ReadBandEdgeFrequencies => 0x02
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    GetBandEdgeFrequencies => 0x02
 );
 
-impl_command!(
-    ReadOperatingFrequency => 0x03
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    GetOperatingFrequency => 0x03
+);
+impl_civ_command_with_response!(
+    GetOperatingFrequency => 0x03, |bytes| {
+        let bcd = BcdString::from_bytes(bytes)?;
+        Ok(Frequency::from_str(&bcd.decode_to_string())?)
+    } => Frequency
 );
 
-impl_command!(
-    ReadOperatingMode => 0x04
-);
-
-impl_command!(
-    SendOperatingFrequency => 0x05 with Some |cmd: &SendOperatingFrequency|{
+impl_civ_command!(
+    SetOperatingFrequency => 0x05 with Some |cmd: &SetOperatingFrequency| {
     BcdString::from(cmd.frequency).into_bytes()
 });
 
-impl_command!(
-    SendOperatingMode => 0x06
-    with Some |cmd: &SendOperatingMode| {
-    vec![
-        match cmd.mode.mode {
-            OperatingMode::AnalogVoice(AnalogVoiceMode::LowerSideBand) => 0x00,
-            OperatingMode::AnalogVoice(AnalogVoiceMode::UpperSideBand) => 0x01,
-            OperatingMode::AnalogVoice(AnalogVoiceMode::AmplitudeModulated) => 0x02,
-            OperatingMode::Morse(MorseMode::ContinuousWave) => 0x03,
-            OperatingMode::Data(DataMode::RadioTeletype) => 0x04,
-            OperatingMode::AnalogVoice(AnalogVoiceMode::FrequencyModulated) => 0x05,
-            OperatingMode::AnalogVoice(AnalogVoiceMode::WidebandFrequencyModulated) => 0x06,
-            OperatingMode::Morse(MorseMode::ContinuousWaveReverse) => 0x07,
-            OperatingMode::Data(DataMode::RadioTeletypeReverse) => 0x08,
-            OperatingMode::DigitalVoice(DigitalVoiceMode::DStar) => 0x11,
-            _ => {
-                panic!("Unsupported operating mode: {:?}", cmd.mode.mode)
-            }
-        },
-        match cmd.mode.filter {
-            Some(Filter::One) => 0x01,
-            Some(Filter::Two) => 0x02,
-            Some(Filter::Three) => 0x03,
-            None => 0x00,
-        },
-        ]
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    GetOperatingMode => 0x04
+);
+
+impl_civ_command!(
+    SetOperatingMode => 0x06
+    with Some |cmd: &SetOperatingMode| {
+        if let Some(filter) = &cmd.mode.filter {
+            vec![cmd.mode.mode as u8, *filter as u8]
+        } else {
+            vec![cmd.mode.mode as u8]
+        }
 });
 
-impl Default for OperatingModeData {
-    fn default() -> Self {
-        Self {
-            mode: OperatingMode::AnalogVoice(AnalogVoiceMode::FrequencyModulated),
-            filter: None,
-        }
-    }
-}
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    SelectVfoA => 0x07:0x00
+);
+
+impl_civ_command!(
+    SelectVfoB => 0x07:0x01
+);
+
+impl_civ_command!(
+    EqualizeVfoAandVfoB => 0x07:0xA0
+);
+
+impl_civ_command!(
+    ExchangeVfoAandVfoB => 0x07:0xB0
+);
+
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    SelectMemoryChannel => 0x08
+);
+
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    SelectMemoryGroup => 0x08:0xA0
+);
+
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    WriteVfoToMemory => 0x09
+);
+
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    CopyMemoryToVfo => 0x0A
+);
+
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    ClearMemory => 0x0B
+);
+
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    GetFrequencyOffset => 0x0C
+);
+
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    SetFrequencyOffset => 0x0D
+);
+
+// ------------------------------------------------------------------------------------------------
+
+impl_civ_command!(
+    CancelScan => 0xE:0x00
+);
+
+impl_civ_command!(
+    StartProgrammedMemoryScan => 0xE:0x01
+);
+
+impl_civ_command!(
+    StartProgrammedScan => 0xE:0x02
+);
+
+impl_civ_command!(
+    StartDeltaFrequencyScan => 0xE:0x03
+);
+
+impl_civ_command!(
+    StartFineProgrammedScan => 0xE:0x12
+);
+
+impl_civ_command!(
+    StartFineDeltaFrequencyScan => 0xE:0x13
+);
+
+impl_civ_command!(
+    StartMemoryScan => 0xE:0x22
+);
+
+impl_civ_command!(
+    StartSelectMemoryScan => 0xE:0x23
+);
+
+impl_civ_command!(
+    StartModeSelectScan => 0xE:0x24
+);
 
 // ------------------------------------------------------------------------------------------------
 // Private Functions
@@ -160,20 +409,20 @@ mod tests {
             civ::{
                 CivCommand, Command, IC_705_DEFAULT_ADDRESS,
                 ic705::{
-                    OperatingModeData, ReadOperatingFrequency, ReadOperatingMode,
-                    SendOperatingFrequency, SendOperatingMode,
+                    GetOperatingFrequency, GetVfoOperatingMode, OperatingModeData,
+                    SetOperatingFrequency, SetVfoOperatingMode,
                 },
             },
         },
     };
 
     #[test]
-    fn test_read_operating_frequency() {
+    fn test_get_operating_frequency() {
         assert_eq!(
             "[FE, FE, A4, E0, 03, FD]".to_string(),
             format!(
                 "{:02X?}",
-                ReadOperatingFrequency::send_to(IC_705_DEFAULT_ADDRESS)
+                GetOperatingFrequency::send_to(IC_705_DEFAULT_ADDRESS)
                     .to_message()
                     .unwrap()
             )
@@ -181,12 +430,12 @@ mod tests {
     }
 
     #[test]
-    fn test_send_operating_frequency() {
+    fn test_set_operating_frequency() {
         assert_eq!(
             "[FE, FE, A4, E0, 05, 00, 00, 00, 50, 14, FD]".to_string(),
             format!(
                 "{:02X?}",
-                SendOperatingFrequency {
+                SetOperatingFrequency {
                     to_address: IC_705_DEFAULT_ADDRESS,
                     frequency: Frequency::from(145_000_000),
                 }
@@ -197,12 +446,12 @@ mod tests {
     }
 
     #[test]
-    fn test_read_operating_mode() {
+    fn test_get_vfo_operating_mode() {
         assert_eq!(
             "[FE, FE, A4, E0, 04, FD]".to_string(),
             format!(
                 "{:02X?}",
-                ReadOperatingMode::send_to(IC_705_DEFAULT_ADDRESS,)
+                GetVfoOperatingMode::send_to(IC_705_DEFAULT_ADDRESS,)
                     .to_message()
                     .unwrap()
             )
@@ -210,12 +459,12 @@ mod tests {
     }
 
     #[test]
-    fn test_send_operating_mode() {
+    fn test_set_vfo_operating_mode() {
         assert_eq!(
             "[FE, FE, A4, E0, 06, 06, 01, FD]".to_string(),
             format!(
                 "{:02X?}",
-                SendOperatingMode {
+                SetVfoOperatingMode {
                     to_address: IC_705_DEFAULT_ADDRESS,
                     mode: OperatingModeData {
                         mode: OperatingMode::new_wideband_frequency_modulated(),

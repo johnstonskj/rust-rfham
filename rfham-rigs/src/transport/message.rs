@@ -85,6 +85,12 @@ impl PartialEq<Vec<u8>> for Message<'_> {
     }
 }
 
+impl AsRef<[u8]> for Message<'_> {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
+
 impl<'a> Message<'a> {
     ///
     /// Construct a new message with the specified length, initialized with zeros.
