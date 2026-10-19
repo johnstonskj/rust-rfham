@@ -40,12 +40,12 @@
 
 pub mod error;
 
-pub mod model;
+pub mod api;
 
-#[cfg(feature = "adif")]
-pub mod adif;
+pub mod auth;
 
-#[cfg(feature = "sql")]
-pub mod sql;
+pub mod config;
 
-// broadcast, and listen also
+pub mod events;
+
+pub mod storage;

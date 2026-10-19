@@ -4,7 +4,7 @@
 
 macro_rules! ddl {
     ($conn:expr, $ddl:expr) => {
-        println!("Executing DDL: {}", $ddl.replace("\n", " "));
+       println!("Executing DDL: {}", $ddl.replace("\n", " "));
         tracing::trace!("Executing DDL: {}", $ddl.replace("\n", " "));
         $conn.execute(&$ddl, ()).map_err(|e| {
             tracing::error!("SQlite error executing DDL: {e}");
@@ -20,19 +20,22 @@ macro_rules! create_table {
         )
     ) => {
         format!(
-            "CREATE TABLE IF NOT EXISTS {} (\n{}\n)",
+           "CREATE TABLE IF NOT EXISTS {} (\n{}\n)",
             stringify!($name),
             [
                 $(
                     $stanza
                 ),+
-            ].into_iter().collect::<Vec<_>>().join(",\n")
+            ].into_iter().collect::<Vec<_>>().join(",\n    ")
         )
     };
 }
 
 macro_rules! check {
-    ($check:expr ) => {
+    ($column:ident) => {
+        stringify!($column).to_string()
+    };
+    ($check:expr) => {
         format!(" CHECK ({})", $check)
     };
     (
@@ -113,7 +116,7 @@ macro_rules! row {
         primary_key $field:ident
     ) => {
         format!(
-            "    {} INTEGER PRIMARY KEY",
+            "{} INTEGER PRIMARY KEY",
             stringify!($field)
         )
     };
@@ -126,7 +129,7 @@ macro_rules! row {
         foreign_key $field:ident => $ref_table:ident : $ref_field:ident
     ) => {
         format!(
-            "    FOREIGN KEY ({}) REFERENCES {}({})",
+            "FOREIGN KEY ({}) REFERENCES {} ({})",
             stringify!($field),
             stringify!($ref_table),
             stringify!($ref_field)
@@ -146,7 +149,7 @@ macro_rules! row {
         uuid $field:ident $( $modifiers:ident )*
     ) => {
         format!(
-            "    {} TEXT{}{}",
+            "{} TEXT{}{}",
             stringify!($field),
             row!(@modifiers $( $modifiers )* ),
             check!(length $field = 36)
@@ -156,17 +159,32 @@ macro_rules! row {
         label $field:ident $( $modifiers:ident )*
     ) => {
         format!(
-            "    {} TEXT{}{}",
+            "{} TEXT{}{}",
             stringify!($field),
             row!(@modifiers $( $modifiers )* ),
             check!(length $field <= 40)
         )
     };
     (
+        tag $field:ident $( $modifiers:ident )*
+    ) => {
+        format!(
+            "{} TEXT{}{}",
+            stringify!($field),
+            row!(@modifiers $( $modifiers )* ),
+            check!(
+                check!(regexp: 
+                    stringify!($field), 
+                    "^[\\p{Lu}\\p{Ll}\\p{Lt}\\p{Pd}\\p{So}]{,16}$"
+                )
+            )
+        )
+    };
+    (
         semver $field:ident $( $modifiers:ident )*
     ) => {
         format!(
-            "    {} TEXT{}{}",
+            "{} TEXT{}{}",
             stringify!($field),
             row!(@modifiers $( $modifiers )* ),
             check!(
@@ -181,7 +199,7 @@ macro_rules! row {
         grid $field:ident $( $modifiers:ident )*
     ) => {
         format!(
-            "    {} TEXT{}{}",
+            "{} TEXT{}{}",
             stringify!($field),
             row!(@modifiers $( $modifiers )* ),
             check!(
@@ -200,7 +218,7 @@ macro_rules! row {
         callsign $field:ident $( $modifiers:ident )*
     ) => {
         format!(
-            "    {} TEXT{}{}",
+            "{} TEXT{}{}",
             stringify!($field),
             row!(@modifiers $( $modifiers )* ),
             check!(length 3 <= $field <= 20)
@@ -210,17 +228,27 @@ macro_rules! row {
         timestamp $field:ident $( $modifiers:ident )*
     ) => {
         format!(
-            "    {} TEXT{}{}",
+            "{} TEXT{}{}",
             stringify!($field),
             row!(@modifiers $( $modifiers )* ),
             check!(length 19 <= $field <= 30)
         )
     };
     (
+        auto-timestamp $field:ident $( $modifiers:ident )*
+    ) => {
+        format!(
+            "{} TEXT{}{}",
+            stringify!($field),
+            row!(@modifiers $( $modifiers )* ),
+            check!(length $field = 19)
+        )
+    };
+    (
         timestamp $field:ident before $other:ident $( $modifiers:ident )*
     ) => {
         format!(
-            "    {} TEXT{}{}",
+            "{} TEXT{}{}",
             stringify!($field),
             row!(@modifiers $( $modifiers )* ),
             check!(length 19 <= $field <= 30)
@@ -230,10 +258,23 @@ macro_rules! row {
         timestamp $field:ident after $other:ident $( $modifiers:ident )*
     ) => {
         format!(
-            "    {} TEXT{}{}",
+            "{} TEXT{}{}",
             stringify!($field),
             row!(@modifiers $( $modifiers )* ),
             check!(length 19 <= $field <= 30)
+        )
+    };
+    (integer $field:ident in $min:literal to $max:literal $( $modifiers:ident )*) => {
+        format!(
+            "{} INTEGER{}{}",
+            stringify!($field),
+            row!(@modifiers $( $modifiers )* ),
+            check!(
+                check!(and:
+                    check!(gte: check!($field), $min),
+                    check!(lte: check!($field), $max)
+                )
+            )
         )
     };
     (integer $field:ident $( $modifiers:ident )*) => {
@@ -242,12 +283,21 @@ macro_rules! row {
     (real $field:ident $( $modifiers:ident )*) => {
         row!(@native REAL $field $( $modifiers )*)
     };
+    (decimal $field:ident $( $modifiers:ident )*) => {
+        row!(@native DECIMAL $field $( $modifiers )*)
+    };
     (text $field:ident $( $modifiers:ident )*) => {
         row!(@native TEXT $field $( $modifiers )*)
     };
+    (meta created) => {
+        row!(auto-timestamp created now)
+    };
+    (meta modified) => {
+        row!(auto-timestamp last_modified now)
+    };
     (@native $type:ident $field:ident $( $modifiers:ident )*) => {
         format!(
-            "    {} {}{}",
+            "{} {}{}",
             stringify!($field),
             stringify!($type),
             row!(@modifiers $( $modifiers )* )
@@ -281,31 +331,58 @@ macro_rules! create_index {
     (
         unique $name:ident on $table:ident ( $( $column:ident ),+ )
     ) => {
-        format!(
-            "CREATE UNIQUE INDEX IF NOT EXISTS {} ON {} ({})",
-            stringify!($name),
-            stringify!($table),
-            vec![$( stringify!($column) ),+].join(", ")
+        create_index!(
+            true $name on $table ( $( $column ),+ )
         )
     };
     (
         $name:ident on $table:ident ( $( $column:ident ),+ )
     ) => {
+        create_index!(
+            false $name on $table ( $( $column ),+ )
+        )
+    };
+    ($is_unique:literal $name:ident on $table:ident ( $( $column:ident ),+ )) => {
         format!(
-            "CREATE INDEX IF NOT EXISTS {} ON {} ({})",
+            "CREATE{} INDEX IF NOT EXISTS {}
+ON {} (
+    {}
+)",
+            if $is_unique {
+                " UNIQUE"
+            } else {
+                ""
+            },
             stringify!($name),
             stringify!($table),
-            vec![$( stringify!($column) ),+].join(", ")
+            vec![$( stringify!($column) ),+].join(",\n    ")
         )
     };
 }
 
-macro_rules! insert_into {
+macro_rules! create_trigger {
+    (meta modified on $table:ident) => {
+        format!("CREATE TRIGGER update_{}_last_modified
+AFTER UPDATE ON {}
+FOR EACH ROW
+BEGIN
+    UPDATE {} 
+    SET last_modified = CURRENT_TIMESTAMP 
+    WHERE id = old.id;
+END;",
+    stringify!($table),
+    stringify!($table),
+    stringify!($table),
+    )
+    }
+}
+
+macro_rules! dml {
     (
-        $conn:expr, $table:ident ( $( $column:ident => $value:expr ),+ )
+        $conn:expr, $table:ident insert ( $( $column:ident => $value:expr ),+ )
     ) => {{
         let columns = vec![$( stringify!($column) ),+];
-        let sql = format!(
+       let sql = format!(
             "INSERT INTO {} ({}) VALUES ({})",
             stringify!($table),
             columns.join(", "),
@@ -316,22 +393,41 @@ macro_rules! insert_into {
             &sql,
             (
                 $(
-                    &$value,
-                ),+
-            )
+                    $value,
+                )+
+            );
+        let sql = format!(
+            "INSERT INTO {} (
+    {}
+)
+VALUES (
+    {}
+)",
+            stringify!($table),
+            columns.join(",\n    "),
+            (1..=columns.len()).map(|i| format!("?{i}")).collect::<Vec<String>>().join(",\n    ")
+        );
+        println!("{sql};\n");
+        println!("--{value_tuple:?};\n");
+        ::tracing::trace!("Executing insert: {}", sql.replace("\n", " ").replace("    ", " "));
+        $conn.execute(
+            &sql,
+            value_tuple,
         ).map_err(|e|{
-            tracing::error!("SQlite error executing insert: {e}");
+            ::tracing::error!("SQlite error executing insert: {e}");
             $crate::error::LogError::SqlDefinition(
-                sql.replace("\n", " "), e
+                sql.replace("\n", " ").replace("    ", " "), e
             )
         })?;
-
-
     }};
 }
 
 // ------------------------------------------------------------------------------------------------
-// Unit Tests
+// Unit Tests:
+//
+// Tests for the SQL macros defined above, as these are not exported they have to be tested
+// internally within this module.
+//
 // ------------------------------------------------------------------------------------------------
 
 #[cfg(test)]
@@ -481,7 +577,7 @@ mod tests {
             "CREATE TABLE IF NOT EXISTS TestTable (
     id INTEGER PRIMARY KEY,
     other_id INTEGER,
-    FOREIGN KEY (other_id) REFERENCES OtherTable(id)
+    FOREIGN KEY (other_id) REFERENCES OtherTable (id)
 )",
             create_table!(TestTable(
                 row!(primary_key id),
@@ -494,7 +590,10 @@ mod tests {
     #[test]
     fn test_create_index_macro_one() {
         assert_eq!(
-            "CREATE INDEX IF NOT EXISTS TestIndex ON TestTable (external_id)",
+            "CREATE INDEX IF NOT EXISTS TestIndex
+ON TestTable (
+    external_id
+)",
             create_index!(TestIndex on TestTable (
                 external_id
             ))
@@ -504,7 +603,11 @@ mod tests {
     #[test]
     fn test_create_index_macro_multiple() {
         assert_eq!(
-            "CREATE INDEX IF NOT EXISTS TestIndex ON TestTable (col_1, col_2)",
+            "CREATE INDEX IF NOT EXISTS TestIndex
+ON TestTable (
+    col_1,
+    col_2
+)",
             create_index!(TestIndex on TestTable (
                 col_1,
                 col_2
@@ -515,7 +618,10 @@ mod tests {
     #[test]
     fn test_create_index_macro_unique() {
         assert_eq!(
-            "CREATE UNIQUE INDEX IF NOT EXISTS TestIndex ON TestTable (external_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS TestIndex
+ON TestTable (
+    external_id
+)",
             create_index!(unique TestIndex on TestTable (
                 external_id
             ))

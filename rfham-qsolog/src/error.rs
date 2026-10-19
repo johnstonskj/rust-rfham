@@ -24,6 +24,13 @@ pub enum LogError {
     #[cfg(feature = "sql")]
     #[error("An error occurred executing DDL statement '{0}'; error: {1}.")]
     SqlDefinition(String, rusqlite::Error),
+
+    #[cfg(feature = "binary")]
+    #[error("An error occured parsing a tracing environment variable; error: {0}.")]
+    TracingEnv(#[from] tracing_subscriber::filter::FromEnvError),
+
+    #[error("Could not deserialize data for type {0}.")]
+    Deserialization(&'static str),
 }
 
 // ------------------------------------------------------------------------------------------------

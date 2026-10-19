@@ -19,44 +19,53 @@ targets = ["x86_64-unknown-linux-gnu"]
 default = ["adif", "sql", "std"]
 adif = []
 alloc = []
-color = ["colored"]
+binary = [
+    "clap",
+    "clap_complete",
+    "clap-verbosity-flag",
+    "colorchoice-clap",
+    "colorchoice",
+    "colored",
+    "tracing-rolling-file",
+]
 sql = ["regex", "rusqlite", "std", "uuid"]
 std = []
 
 [[bin]]
 name = "qso"
 path = "src/bin/qso.rs"
-required-features = ["color"]
+required-features = ["binary"]
 
 [dependencies]
+rfham-config = { version = "0.1.1", path = "../rfham-config" }
 rfham-core = { version = "0.1.1", path = "../rfham-core" }
-#rfham-geo = { version = "0.1.1", path = "../rfham-geo" }
-#rfham-itu = { version = "0.1.2", path = "../rfham-itu" }
+rfham-itu = { version = "0.1.2", path = "../rfham-itu" }
 rfham-maidenhead = { version = "0.1.0", path = "../rfham-maidenhead" }
+rfham-rigs = { version = "0.1.1", path = "../rfham-rigs" }
 
 chrono = { workspace = true }
+clap = { workspace = true, optional = true }
+clap_complete = { workspace = true, optional = true }
+clap-verbosity-flag = { workspace = true, optional = true }
+colorchoice = { workspace = true, optional = true }
+colorchoice-clap = { workspace = true, optional = true }
+colored = { workspace = true, optional = true }
+regex = { workspace = true, optional = true }
+rusqlite = { workspace = true, optional = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 serde_with = { workspace = true }
 strum = { workspace = true }
 thiserror = { workspace = true }
+toml = { workspace = true }
 tracing = { workspace = true }
+tracing-rolling-file = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true, optional = true }
 xdirs = { workspace = true }
-
-colored = { workspace = true, optional = true }
-regex = { workspace = true, optional = true }
-rusqlite = { version = "0.40", features = [
-    "backup",
-    "bundled",
-    "chrono",
-    "functions",
-    "uuid",
-], optional = true }
-uuid = { version = "1.26", default-features = false, features = [
-    "serde",
-    "v7",
-], optional = true }
+base64 = { workspace = true }
 
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
-tempfile = "3.27"
+tempfile = { workspace = true }

@@ -1,4 +1,4 @@
-use rfham_qsolog::sql::Database;
+use rfham_qsolog::storage::sql::Database;
 use std::env;
 
 #[test]

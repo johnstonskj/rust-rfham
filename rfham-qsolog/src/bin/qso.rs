@@ -1,208 +1,268 @@
+// This module contains a top-level struct `Cli` which uses `clap_derive` to implement the
+/// Command-Line structure. A `Commands` enum contains the set of commands and their specific
+/// argument structs.
+///
+/// All types implement `OnceCommand` to allow the simple cascade of execution.
+pub(crate) mod cli;
+
+/// Actual implementation types, if necessary, are here. These are typically structs with their
+/// context set by the cli (using explicit `new` constructors) and then their implementation of
+/// `OnceCommand::execute` is called.
+pub(crate) mod command;
+
+/// Initializes any/all of tracing, logging, and metrics. A top-level `init()` function performs
+/// all necessary initialization.
+pub(crate) mod telemetry;
+
+use self::cli::Cli;
+use clap::Parser;
 use colored::Colorize;
-use rfham_qsolog::sql::Database;
+use std::{fmt::Display, process::ExitCode};
+use strum::{Display as EnumDisplay, EnumIs, EnumIter, EnumString};
 
-fn main() {
-    if Database::exists() {
-        println!(
-            "Database already exists at {}.",
-            Database::default_path().display()
-        );
-        let db = Database::open().expect("Failed to open database");
+// ------------------------------------------------------------------------------------------------
+// Public Types
+// ------------------------------------------------------------------------------------------------
 
-        let mut all_logs = db
-            .connection()
-            .prepare("SELECT * FROM logs")
-            .expect("Failed to prepare query");
-        let mut rows = all_logs.query([]).expect("Failed to execute query");
+pub trait OnceCommand {
+    /// The type returned on successful execution.
+    type Output;
+    /// The error type returned on failure.
+    type Error: std::error::Error;
 
-        while let Some(row) = rows.next().expect("Failed to fetch row") {
-            let external_id: String = row.get("external_id").expect("Failed to get external_id");
-            let created: String = row.get("created").expect("Failed to get created");
-            let label: String = row.get("label").expect("Failed to get label");
-            let default_station_id: i64 = row.get("default_station_id").unwrap_or_default();
-            let default_station_location_id: i64 =
-                row.get("default_station_location_id").unwrap_or_default();
-            println!();
-            println!(
-                "Log: {}{}",
-                if let Some(purpose) = row.get::<&str, String>("purpose").ok() {
-                    format!("{}:", purpose.bold())
-                } else {
-                    String::default()
-                },
-                label
-            );
-            println!("{}", format!("Created: {created} ({external_id})").dimmed());
-            println!();
+    /// Executes the command, consuming self.
+    fn execute(self) -> Result<Self::Output, Self::Error>;
+}
 
-            let mut station_query = db
-                .connection()
-                .prepare("SELECT * FROM stations WHERE id = ?1")
-                .expect("Failed to prepare query");
-            let row = station_query
-                .query_one([default_station_id], |row| {
-                    println!(
-                        "Station callsign: {}",
-                        row.get::<&str, String>("callsign").unwrap_or_default()
-                    );
-                    println!(
-                        "Operator Name: {}",
-                        row.get::<&str, String>("name").unwrap_or_default()
-                    );
-                    if let Some(notes) = row.get::<&str, String>("notes").ok() {
-                        println!("Notes: {}", notes);
-                    }
-                    Ok(())
-                })
-                .expect("Failed to execute query");
+pub trait OnceCommandWith {
+    /// The type returned on successful execution.
+    type Output;
+    /// The error type returned on failure.
+    type Error: std::error::Error;
+    type Value: ?Sized;
 
-            let mut location_query = db
-                .connection()
-                .prepare("SELECT * FROM station_locations WHERE id = ?1")
-                .expect("Failed to prepare query");
-            let row = location_query
-                .query_one([default_station_location_id], |row| {
-                    println!(
-                        "Location Kind: {}",
-                        row.get::<&str, String>("kind").unwrap_or_default()
-                    );
-                    if let Some(locator_grid) = row.get::<&str, String>("locator_grid").ok() {
-                        println!("Locator Grid: {}", locator_grid);
-                    }
-                    if let Some(street) = row.get::<&str, String>("street").ok() {
-                        println!("Street: {}", street);
-                    }
-                    if let Some(street_line_2) = row.get::<&str, String>("street_line_2").ok() {
-                        println!("Street Line 2: {}", street_line_2);
-                    }
-                    if let Some(city) = row.get::<&str, String>("city").ok() {
-                        println!("City: {}", city);
-                    }
-                    if let Some(county_or_district) =
-                        row.get::<&str, String>("county_or_district").ok()
-                    {
-                        println!("County/District: {}", county_or_district);
-                    }
-                    if let Some(state_or_province) =
-                        row.get::<&str, String>("state_or_province").ok()
-                    {
-                        println!("State/Province: {}", state_or_province);
-                    }
-                    if let Some(postal_code) = row.get::<&str, String>("postal_code").ok() {
-                        println!("Postal Code: {}", postal_code);
-                    }
-                    if let Some(country) = row.get::<&str, String>("country").ok() {
-                        println!("Country: {}", country);
-                    }
-                    if let Some(tz_offset) = row.get::<&str, i64>("tz_offset").ok() {
-                        println!("TZ Offset: {} minutes", tz_offset);
-                    }
-                    if let Some(notes) = row.get::<&str, String>("notes").ok() {
-                        println!("Notes: {}", notes);
-                    }
-                    println!();
-                    Ok(())
-                })
-                .expect("Failed to execute query");
+    fn execute_with(self, value: Self::Value) -> Result<Self::Output, Self::Error>;
+}
 
-            let mut entries = db
-                .connection()
-                .prepare("SELECT * FROM entries WHERE in_log = ?1")
-                .expect("Failed to prepare query");
-            let mut entry_rows = entries
-                .query([default_station_id])
-                .expect("Failed to execute query");
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CliMessage {
+    severity: Severity,
+    message: String,
+    context: Option<String>,
+    notes: Vec<Note>,
+}
 
-            while let Some(entry_row) = entry_rows.next().expect("Failed to fetch entry row") {
-                let entry_external_id: String = entry_row
-                    .get("external_id")
-                    .expect("Failed to get entry external_id");
-                let created: String = entry_row.get("created").expect("Failed to get created");
-                let started: Option<String> =
-                    entry_row.get("started").expect("Failed to get started");
-                let ended: Option<String> = entry_row.get("ended").expect("Failed to get ended");
-                let frequency: Option<i64> =
-                    entry_row.get("frequency").expect("Failed to get frequency");
-                let mode: Option<String> = entry_row.get("mode").expect("Failed to get mode");
-                let rst_received: Option<String> = entry_row
-                    .get("recv_signal_report")
-                    .expect("Failed to get recv_signal_report");
-                let rst_sent: Option<String> = entry_row
-                    .get("txmt_signal_report")
-                    .expect("Failed to get txmt_signal_report");
-                println!(
-                    "| {:<19} | {:<19} | {:<19} | {:<10} | {:<10} | {:<8} | {:<8} | {:<36} |",
-                    "Created".bold(),
-                    "Started".bold(),
-                    "Ended".bold(),
-                    "Frequency".bold(),
-                    "Mode".bold(),
-                    "▼RST".bold(),
-                    "▲RST".bold(),
-                    "ID".bold()
-                );
-                println!(
-                    "|-{:-<19}-|-{:-<19}-|-{:-<19}-|-{:-<10}-|-{:-<10}-|-{:-<8}-|-{:-<8}-|-{:-<36}-|",
-                    "", "", "", "", "", "", "", ""
-                );
-                println!(
-                    "| {:<19} | {:<19} | {:<19} | {:<10} | {:<10} | {:<8} | {:<8} | {:<36} |",
-                    created,
-                    started.unwrap_or_default(),
-                    ended.unwrap_or_default(),
-                    frequency.unwrap_or_default(),
-                    mode.unwrap_or_default(),
-                    rst_received.unwrap_or_default(),
-                    rst_sent.unwrap_or_default(),
-                    entry_external_id.dimmed()
-                );
-            }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    content: String,
+    kind: NoteKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, EnumDisplay, EnumIs, EnumString, EnumIter)]
+pub enum Severity {
+    Information,
+    Warning,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, EnumDisplay, EnumIs, EnumString, EnumIter)]
+pub enum NoteKind {
+    Help,
+    Note,
+    #[strum(serialize = "See Also")]
+    SeeAlso,
+}
+
+// ------------------------------------------------------------------------------------------------
+// Main
+// ------------------------------------------------------------------------------------------------
+
+const COMMAND_NAME: &str = env!("CARGO_BIN_NAME");
+
+// CLI functions that propogate errors _should_ use `ExitCode` to denote success/failure
+// even if no explicit errors occurred.
+fn main() -> ExitCode {
+    let command_line = Cli::parse();
+
+    match telemetry::init(command_line.max_level_filter()) {
+        Ok(exit_code) => exit_code,
+        Err(e) => {
+            unhandled_error(e).print();
+            return ExitCode::FAILURE;
         }
-    } else {
-        println!(
-            "Creating database at {}...",
-            Database::default_path().display()
-        );
-        let db = Database::create().expect("Failed to create database");
+    };
 
-        db.connection()
-            .execute(
-                "INSERT INTO stations (callsign, name) VALUES (?1, ?2)",
-                ("K7SKJ", "Simon"),
-            )
-            .expect("Failed to insert default station");
+    match command_line.execute() {
+        Ok(exit_code) => exit_code,
+        Err(e) => {
+            unhandled_error(e).print();
+            return ExitCode::FAILURE;
+        }
+    };
 
-        let station_id = db.connection().last_insert_rowid();
+    ExitCode::SUCCESS
+}
 
-        db.connection()
-            .execute(
-                "INSERT INTO station_locations (station_id, kind, locator_grid, city, state_or_province, country, tz_offset) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", 
-                ( station_id, "Home", "CN87", "Bellevue", "Washington", "USA", -480 )
-            )
-            .expect("Failed to insert default station");
+// ------------------------------------------------------------------------------------------------
+// Public Functions
+// ------------------------------------------------------------------------------------------------
 
-        let location_id = db.connection().last_insert_rowid();
-        println!(
-            "Inserted your default station location with ID {}",
-            location_id
-        );
+pub fn unhandled_error<E: std::error::Error>(error: E) -> CliMessage {
+    CliMessage::error("an unhandled error has been detected, sorry about that")
+        .with_context(format!("Error {error}"))
+        .with_notes([
+            Note::note("if this re-occurs, please file a bug"),
+            Note::see_also("https://github.com/johnstonskj/rust-rfham/issues"),
+        ])
+}
 
-        db.connection()
-            .execute(
-                "INSERT INTO logs (label, default_station_id, default_station_location_id) VALUES (?1, ?2, ?3)", 
-                ( "My First Log", station_id, location_id )
-            )
-            .expect("Failed to insert first log");
+// ------------------------------------------------------------------------------------------------
+// Implementations
+// ------------------------------------------------------------------------------------------------
 
-        let log_id = db.connection().last_insert_rowid();
-        println!("Inserted your first log with ID {}", log_id);
+impl<T, O, E, V> OnceCommand for T
+where
+    E: std::error::Error,
+    V: Default,
+    T: OnceCommandWith<Output = O, Error = E, Value = V>,
+{
+    type Output = O;
+    type Error = E;
 
-        db.connection()
-            .execute(
-                "INSERT INTO entries (in_log, station_id, station_location_id, frequency, mode, recv_signal_report, txmt_signal_report) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", 
-                ( log_id, station_id, location_id, 52525, "FM", "59", "59" )
-            )
-            .expect("Failed to insert first log");
-        println!("Inserted your first log entry!");
+    fn execute(self) -> Result<Self::Output, Self::Error> {
+        Self::execute_with(self, V::default())
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+
+impl Display for CliMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (icon, severity, message) = match self.severity {
+            Severity::Information => ("💡", self.severity.to_string(), self.message.to_string()),
+            Severity::Warning => (
+                "⚠️",
+                self.severity.to_string().bold().yellow().to_string(),
+                self.message.to_string(),
+            ),
+            Severity::Error => (
+                "🛑",
+                self.severity.to_string().bold().red().to_string(),
+                self.message.to_string().bold().to_string(),
+            ),
+        };
+        writeln!(f, "{} {}: {}", icon, severity, message)?;
+        if let Some(context) = &self.context {
+            writeln!(
+                f,
+                "{} {}",
+                if self.notes.is_empty() {
+                    "   └── 🔎"
+                } else {
+                    "   ├── 🔎"
+                },
+                context.blue()
+            )?;
+        }
+        for (note, is_last) in self
+            .notes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n, i == self.notes.len() - 1))
+        {
+            writeln!(
+                f,
+                "{} {}",
+                if is_last {
+                    "   └──"
+                } else {
+                    "   ├──"
+                },
+                format!(
+                    "{}  {} {}",
+                    match note.kind {
+                        NoteKind::Help => "ℹ️",
+                        NoteKind::Note => "🗒️",
+                        NoteKind::SeeAlso => "🔗",
+                    },
+                    note.kind,
+                    note.content
+                )
+                .dimmed()
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl CliMessage {
+    pub fn new<S: Into<String>>(severity: Severity, message: S) -> Self {
+        Self {
+            severity,
+            message: message.into(),
+            context: Default::default(),
+            notes: Default::default(),
+        }
+    }
+
+    pub fn error<S: Into<String>>(message: S) -> Self {
+        Self::new(Severity::Error, message)
+    }
+
+    #[allow(dead_code)]
+    pub fn warning<S: Into<String>>(message: S) -> Self {
+        Self::new(Severity::Warning, message)
+    }
+
+    #[allow(dead_code)]
+    pub fn infomation<S: Into<String>>(message: S) -> Self {
+        Self::new(Severity::Information, message)
+    }
+
+    pub fn with_context<S: Into<String>>(mut self, context: S) -> Self {
+        self.context = Some(context.into());
+        self
+    }
+
+    pub fn with_notes<I: IntoIterator<Item = Note>>(mut self, notes: I) -> Self {
+        self.notes = notes.into_iter().collect();
+        self
+    }
+
+    pub fn with_note(mut self, note: Note) -> Self {
+        self.notes = vec![note];
+        self
+    }
+
+    pub fn print(&self) {
+        match self.severity {
+            Severity::Information => println!("{self}"),
+            Severity::Warning => print!("{self}"),
+            Severity::Error => eprint!("{self}"),
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+
+impl Note {
+    pub fn new<S: Into<String>>(kind: NoteKind, content: S) -> Self {
+        Self {
+            kind,
+            content: content.into(),
+        }
+    }
+
+    pub fn help<S: Into<String>>(content: S) -> Self {
+        Self::new(NoteKind::Help, content)
+    }
+
+    #[allow(clippy::self_named_constructors)]
+    pub fn note<S: Into<String>>(content: S) -> Self {
+        Self::new(NoteKind::Note, content)
+    }
+
+    pub fn see_also<S: Into<String>>(content: S) -> Self {
+        Self::new(NoteKind::SeeAlso, content)
     }
 }
