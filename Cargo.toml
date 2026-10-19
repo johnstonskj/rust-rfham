@@ -29,34 +29,59 @@ license = "MIT OR Apache-2.0"
 keywords = ["ham", "radio"]
 
 [workspace.dependencies]
+base64 = "0.23"
+clap = { version = "4.6", features = ["derive", "env"] }
+clap_complete = "4.6"
+clap-verbosity-flag = { version = "3", default-features = false, features = [
+    "tracing",
+] }
 chrono = { version = "0.4.45", default-features = false, features = [
     "alloc",
     "clock",
     "now",
-] }
-colored = { version = "3.1" }
-document-features = "0.2"
-language-tags = { version = "0.3", features = ["serde"] }
-lat-long = { version = "0.1", features = [
     "serde",
-], path = "../rust-lat-long/" }
+] }
+colorchoice = "1.0"
+colorchoice-clap = "1.0"
+colored = { version = "3.1" }
+crossterm = { version = "0.29.0", default-features = false }
+document-features = "0.2"
+icu_locale_core = { version = "2.2", features = ["alloc"] }
+inquire = { version = "0.9", features = ["date"] }
+language-tags = { version = "0.3", features = ["serde"] }
+lat-long = { version = "0.1", features = ["serde"], path = "../rust-lat-long/" }
 num = { version = "0.4" }
 num-rational = { version = "0.4", default-features = false }
 num-traits = { version = "0.2", default-features = false }
+open = "5.3.5"
+pastey = "0.2"
 pretty_assertions = { version = "1.4" }
 regex = { version = "1.12", default-features = false }
+rusqlite = { version = "0.40", features = [
+    "backup",
+    "bundled",
+    "chrono",
+    "functions",
+    "uuid",
+] }
+search_path = "0.1"
 serde = { version = "1.0", default-features = false, features = ["derive"] }
 serde_json = { version = "1.0", default-features = false, features = ["alloc"] }
 serde_with = { version = "3.18", default-features = false, features = [
     "alloc",
     "macros",
 ] }
-serial2 = { version = "0.2.38", features = ["serde"] }
+serial2 = { version = "0.2", features = ["serde"] }
 serialport = { version = "4.9", features = ["serde", "usbportinfo-interface"] }
+serde-xml-rs = { version = "0.8" }
 strum = { version = "0.28", features = ["derive"] }
+sys-locale = "0.3"
+tempfile = "3.27"
 thiserror = { version = "2.0", default-features = false }
 toml = { version = "1.1", features = ["serde"] }
 tracing = "0.1"
+tracing-rolling-file = { version = "0.1", features = ["non-blocking"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uom = { version = "0.38", default-features = false, features = [
     "autoconvert",
     "f64",
@@ -64,7 +89,21 @@ uom = { version = "0.38", default-features = false, features = [
     "si",
 ] }
 url = { version = "2.5", default-features = false, features = ["serde"] }
+uuid = { version = "1.26", default-features = false, features = [
+    "serde",
+    "v7",
+] }
+wasm-bindgen-test = "0.3"
+whoami = "2.1"
 xdirs = { version = "0.1" }
+
+
+# vvvvv !!!!!!!!!! SECURITY OVERRIDES !!!!!!!!!! vvvvv
+h2 = "0.4.16"
+quinn-proto = "0.11.15"
+rustls = "0.23.45"
+# ^^^^^ !!!!!!!!!! SECURITY OVERRIDES !!!!!!!!!! ^^^^^
+
 
 [workspace.lints.rust]
 exported_private_dependencies = "deny"

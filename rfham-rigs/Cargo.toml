@@ -22,7 +22,7 @@ default = ["transport", "protocol", "elecraft"]
 transport = ["tr-serial", "tr-ip"]
 
 ## Enables the serial port transport layer.
-tr-serial = ["serial2",]
+tr-serial = ["serial2"]
 
 tr-usb-probe = ["serialport"]
 
@@ -114,6 +114,7 @@ chrono = { workspace = true }
 colored = { workspace = true, optional = true }
 document-features = { workspace = true }
 num = { workspace = true }
+pastey = { workspace = true }
 serde = { workspace = true }
 serial2 = { workspace = true, optional = true }
 serialport = { workspace = true, optional = true }
@@ -122,16 +123,8 @@ thiserror = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
 
-pastey = "0.2.3"
-
-
-# Security overrides
-h2 = "0.4.16"
-quinn-proto = "0.11.15"
-rustls = "0.23.45"
-
 [dev-dependencies]
-pretty_assertions = "1.4"
+pretty_assertions = { workspace = true }
 
 [lints]
 workspace = true

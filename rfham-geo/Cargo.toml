@@ -41,11 +41,11 @@ tracing = { workspace = true }
 uom = { workspace = true }
 
 [dev-dependencies]
-pretty_assertions = "1.4"
-serde_json = { version = "1.0" }
+pretty_assertions = { workspace = true }
+serde_json = { workspace = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies.wasm-bindgen-test]
-version = "0.3"
+workspace = true
 
 [lints]
 workspace = true

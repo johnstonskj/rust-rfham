@@ -12,7 +12,11 @@ rust-version = "1.94"
 
 [package.metadata.docs.rs]
 features = ["std"]
-rustdoc-args = ["--generate-link-to-definition", "--html-in-header", "rustdoc/header.html"]
+rustdoc-args = [
+    "--generate-link-to-definition",
+    "--html-in-header",
+    "rustdoc/header.html",
+]
 
 [package.metadata.playground]
 features = ["std"]
@@ -34,7 +38,7 @@ serde = { workspace = true }
 serde_with = { workspace = true }
 
 [dev-dependencies]
-pretty_assertions = "1.4"
+pretty_assertions = { workspace = true }
 
 [lints]
 workspace = true
