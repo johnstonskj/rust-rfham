@@ -67,7 +67,6 @@ use rfham_config::connections::{
 use rfham_iri::UniversalRigName;
 use serial2::{SerialPort, Settings};
 use std::{
-    env,
     fmt::{Debug, Display},
     io::{Error as IoError, ErrorKind, Read, Write},
     net::{SocketAddr, TcpStream, ToSocketAddrs},
@@ -76,7 +75,7 @@ use std::{
     time::Duration,
 };
 use strum::{EnumIs, EnumTryAs};
-use tracing::{info, trace};
+use tracing::{trace};
 
 // ------------------------------------------------------------------------------------------------
 // Public Types
@@ -140,6 +139,43 @@ pub trait Statistics {
     /// `write_errors`, `messages_received`, `bytes_received`, `read_timeouts`, `read_errors`.
     ///
     fn snapshot(&self) -> [u64; 8];
+}
+
+// ------------------------------------------------------------------------------------------------
+// Public Functions
+// ------------------------------------------------------------------------------------------------
+
+///
+/// Connect, and return, a transport described in a [`Connection`] object.
+///
+/// # Example
+///
+/// ```rust
+/// use rfham_rigs::transport::connect;
+/// use rfham_config::connections::{CBaudRate, onnection, SerialConnection};
+///
+/// let connection: Connection = Connection::Serial(
+///     SerialConnection::new(
+///         "/dev/ttyUSB0",
+///         BaudRate::Bd38400
+///     )
+/// );
+/// let transport = connect(&connection);
+/// ```
+///
+pub fn connect(config: &Connection) -> Result<impl Transport, RigError> {
+    Ok(Transport::new(
+        ConnectedTransportKind::connect(
+            config,
+        )?,
+        match config {
+            Connection::Serial(conn) => format!("{}:{}", conn.path().display(), conn.baud_rate()),
+            Connection::Ip(conn) => match conn.host() {
+                Host::HostName(name) => format!("{}:{}",name, conn.port()),
+                Host::Address(addr) => format!("{}:{}", addr, conn.port()),
+            },
+        },
+    ))
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -363,6 +399,7 @@ impl Transport {
         Ok(total_read)
     }
 
+
     ///
     /// Return a reference to the transport's statistics.
     ///
@@ -372,152 +409,53 @@ impl Transport {
     pub fn statistics(&self) -> impl Statistics {
         self.stats
     }
-
-    fn log_statistics(&self) {
-        let log_trace_count = env::var("RFHAM_LOG_TRANSPORT_STATS_COUNT")
-            .map(|v| v.parse::<u64>().unwrap_or(LOG_TRANSPORT_STATS_COUNT))
-            .unwrap_or(LOG_TRANSPORT_STATS_COUNT);
-        if (self.stats.read.messages + self.stats.write.messages).is_multiple_of(log_trace_count) {
-            info!(
-                "statistics {}, {}",
-                self.label,
-                self.stats
-                    .snapshot()
-                    .iter()
-                    .map(u64::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-        }
-    }
 }
 
-// ------------------------------------------------------------------------------------------------
+pub trait Statistics {
+    /// 
+    /// Number of messages successfully sent.
+    /// 
+    fn messages_sent(&self) -> u64;
+    /// 
+    /// Number of bytes successfully sent.
+    /// 
+    fn bytes_sent(&self) -> u64;
+    /// 
+    /// Number of write timeouts encountered.
+    /// 
+    fn write_timeouts(&self) -> u64;
+    /// 
+    /// Number of write errors encountered.
+    /// 
+    fn write_errors(&self) -> u64;
+    /// 
+    /// Number of messages successfully received.
+    /// 
+    fn messages_received(&self) -> u64;
+    /// 
+    /// Number of bytes successfully received.
+    /// 
+    fn bytes_received(&self) -> u64;
+    /// 
+    /// Number of read timeouts encountered.
+    /// 
+    fn read_timeouts(&self) -> u64;
+    /// 
+    /// Number of read errors encountered.
+    /// 
+    fn read_errors(&self) -> u64;
 
-impl Read for ConnectedTransportKind {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        match self {
-            Self::Serial { port } => port.read(buf),
-            Self::Ip { stream } => stream.read(buf),
-        }
-    }
-}
-
-impl Write for ConnectedTransportKind {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        match self {
-            Self::Serial { port } => port.write(buf),
-            Self::Ip { stream } => stream.write(buf),
-        }
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        match self {
-            Self::Serial { port } => port.flush(),
-            Self::Ip { stream } => stream.flush(),
-        }
-    }
-}
-
-impl ConnectedTransportKind {
-    fn connect(connection: &Connection) -> Result<Self, RigError> {
-        Ok(match connection {
-            Connection::Serial(conn) => {
-                let port = to_serial_port(conn)?;
-                Self::Serial { port }
-            }
-            Connection::Ip(conn) => {
-                if let Some(addr) = to_socket_address(conn)? {
-                    let timeout = conn.connect_timeout().unwrap_or(DEFAULT_IP_CONNECT_TIMEOUT);
-                    let stream = TcpStream::connect_timeout(&addr, timeout)?;
-                    stream.set_read_timeout(conn.read_timeout())?;
-                    stream.set_write_timeout(conn.write_timeout())?;
-                    // stream.set_keepalive(true)? #[feature()] nightly
-                    Self::Ip { stream }
-                } else {
-                    return Err(log_rig_error!(SocketAddress => socket_addr: conn.to_string()));
-                }
-            }
-        })
-    }
-}
-
-// ------------------------------------------------------------------------------------------------
-
-impl Display for Stats {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Stats")
-            .field("read", &self.read)
-            .field("write", &self.write)
-            .finish()
-    }
-}
-
-impl Display for OperationStats {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("OperationStats")
-            .field("messages", &self.messages)
-            .field("bytes", &self.bytes)
-            .field("errors", &self.errors)
-            .field("timeouts", &self.timeouts)
-            .finish()
-    }
-}
-
-impl Statistics for Stats {
-    #[inline(always)]
-    fn messages_received(&self) -> u64 {
-        self.read.messages
-    }
-
-    #[inline(always)]
-    fn bytes_received(&self) -> u64 {
-        self.read.bytes
-    }
-
-    #[inline(always)]
-    fn read_errors(&self) -> u64 {
-        self.read.errors
-    }
-
-    #[inline(always)]
-    fn read_timeouts(&self) -> u64 {
-        self.read.timeouts
-    }
-
-    #[inline(always)]
-    fn messages_sent(&self) -> u64 {
-        self.write.messages
-    }
-
-    #[inline(always)]
-    fn bytes_sent(&self) -> u64 {
-        self.write.bytes
-    }
-
-    #[inline(always)]
-    fn write_errors(&self) -> u64 {
-        self.write.errors
-    }
-
-    #[inline(always)]
-    fn write_timeouts(&self) -> u64 {
-        self.write.timeouts
-    }
-
-    #[inline(always)]
-    fn snapshot(&self) -> [u64; 8] {
-        [
-            self.read.messages,
-            self.read.bytes,
-            self.read.errors,
-            self.read.timeouts,
-            self.write.messages,
-            self.write.bytes,
-            self.write.errors,
-            self.write.timeouts,
-        ]
-    }
+    /// 
+    /// Return a snapshot of the transport's statistics as an array of `u64` values.
+    /// 
+    /// This allows a client to quickly capture the current state of the transport's statistics
+    /// without having to individually query each statistic. It also allows for metrics to be easily
+    /// logged or transmitted for analysis.
+    /// 
+    /// The order of the values in the array is: `messages_sent`, `bytes_sent`, `write_timeouts`, 
+    /// `write_errors`, `messages_received`, `bytes_received`, `read_timeouts`, `read_errors`.
+    /// 
+    fn snapshot(&self) -> [u64;8];
 }
 
 // ------------------------------------------------------------------------------------------------
