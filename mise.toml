@@ -21,11 +21,11 @@ config_roots = [
 lockfile = true
 
 [tools]
-rust = {
-     version = "latest",
-     components = ["rust-src", "clippy-preview"],
-     mr_boxington = true
-}
+rust = { version = "latest", components = [
+    "rust-src",
+    "clippy-preview",
+], mr_boxington = true }
+
 mr-boxington = "latest"
 watchexec = "latest"
 "cargo:bacon" = "latest"
@@ -113,10 +113,7 @@ run = "markdownlint-cli2 \"**/README.md\""
 [task_templates."docs:lint"]
 description = "Lint all the documentation files, in 'doc/', using markdownlint-cli2"
 tools.markdownlint-cli2 = "latest"
-run = [
-    { task = "readme:lint" },
-    "markdownlint-cli2 \"docs/**/*.md\""
-]
+run = [{ task = "readme:lint" }, "markdownlint-cli2 \"docs/**/*.md\""]
 
 [task_templates."rustdoc"]
 description = "Generate rustdoc for the project"
