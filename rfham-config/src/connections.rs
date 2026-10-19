@@ -35,6 +35,15 @@ use tracing::error;
 // Public Types ❯ Connections
 // ------------------------------------------------------------------------------------------------
 
+/// 
+/// TBD
+/// 
+/// ## Connection String
+/// 
+/// ```
+/// ConnectionString ::= SerialConnectionString | IpConnectionString
+/// ```
+/// 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, EnumIs, EnumTryAs)]
 #[serde(tag = "type")]
 #[serde(rename_all = "kebab-case")]
@@ -112,28 +121,66 @@ pub enum BaudRate {
 ///
 /// TBD
 ///
-/// # Format Specification
+/// # Connection String
 ///
 /// ```bnf
-/// ConnectionString ::= RequiredParts OptionalParts
+/// SerialConnectionString ::= IndirectForm | DirectForm
+/// 
+/// IndirectForm ::= UniversalRigName BaudRate Parameters
+/// 
+/// DirectForm ::=  Prefix Device BaudRate Parameters
 ///
-/// RequiredParts ::= (PortName | PortPath | URN) ":" BaudRate
+/// Prefix ::= "serial"
+/// 
+/// Device ::= ":" ( PortName | PortPath )
+/// 
+/// BaudRate ::= ":" ( 
+///     ( Bd300 300 ) | ( Bd1200 1200 ) | ( Bd2400 2400 ) | ( Bd4800 4800 )
+///     | ( Bd9600 9600 ) | ( Bd14000 14000 ) | ( Bd19200 19200 ) | ( Bd38400 38400 )
+///     | ( Bd56000 56000 ) | ( Bd57600 57600 ) | ( Bd115200 115200 ) | ( Bd125000 125000 )
+///     | ( Bd128000 128000 ) | ( Bd230400 230400 ) | ( Bd250000 250000 )  )
+/// 
+/// Parameters ::= (
+///     CharSize | StopBits | FlowControl
+///     | Parity | ReadTimeout | WriteTimeout
+/// )*
 ///
-/// OptionalParts ::=
-///     (";" "char-size" "=" CharSize)?
-///     (";" "stop-bits" "=" StopBits)?
-///     (";" "flow-control" "=" FlowControl)?
-///     (";" "parity" "=" Parity)?
-///     (";" "read-timeout" "=" Duration)?
-///     (";" "write-timeout" "=" Duration)?
+/// CharSize ::= 
+///     ";" "char-size" "=" 
+///     (
+///         5 | 6 | 7 | 8
+///         | "Five" | "Six" | "Seven" | "Eight"
+///         | "Bits5" | "Bits6" | "Bits7" | "Bits8"
+///     )
+/// 
+/// StopBits ::= 
+///     ";" "stop-bits" "="
+///     (
+///         1 | 2 
+///         | "One" | "Two" 
+///         | "Bits1" | "Bits2"
+///     )
+/// 
+/// FlowControl ::= 
+///     ";" "flow-control" "="
+///     (
+///         "None" | "Software" | "Hardware" | "XonXoff" | "RtsCts"
+///     )
+/// 
+/// Parity ::= 
+///     ";" "parity" "="
+///     (
+///         "None" | "Even" | "Odd"
+///     )
+/// 
+/// ReadTimeout ::= ";" "read-timeout" "=" Duration
+/// 
+/// WriteTimeout ::= ";" "write-timeout" "=" Duration
 ///
 /// PortName ::= (* Windows COM port name, e.g., "COM1" *)
+/// 
 /// PortPath ::= (* Unix device path, e.g., "/dev/ttyS0" or "/dev/cu.usbmodem1201" on macos *)
-/// URN ::= (* A rfham Universal Rig Name *)
-/// CharSize ::= (5 | 6 | 7 | 8 | "Five" | "Six" | "Seven" | "Eight" | "Bits5" | "Bits6" | "Bits7" | "Bits8")
-/// StopBits ::= (1 | 2 | "One" | "Two" | "Bits1" | "Bits2")
-/// FlowControl ::= ("None" | "Software" | "Hardware" | "XonXoff" | "RtsCts" )
-/// Parity ::= ("None" | "Even" | "Odd")
+/// 
 /// Duration ::= [0-9]+ (* integer milliseconds *)
 /// ```
 ///
@@ -174,18 +221,26 @@ pub enum SerialPortIdentity {
 /// # Format Specification
 ///
 /// ```bnf
-/// ConnectionString ::= RequiredParts OptionalParts
+/// IpConnectionString ::= Prefix Host PortNumber Parameters
+/// 
+/// Prefix ::= "ip"
 ///
-/// RequiredParts ::= (HostName | IpAddress) ":" PortNumber
+/// Host ::= ":" ( Hostname | IpAddress )
 ///
-/// OptionalParts ::=
-///     (";" "connect-timeout" "=" Duration)?
-///     (";" "read-timeout" "=" Duration)?
-///     (";" "write-timeout" "=" Duration)?
+/// Parameters ::= ( ConnectTimeout | ReadTimeout | WriteTimeout )*
+/// 
+/// ConnectTimeout ::= ";" "connect-timeout" "=" Duration
+/// 
+/// ReadTimeout ::= ";" "read-timeout" "=" Duration
+/// 
+/// WriteTimeout ::= ";" "write-timeout" "=" Duration
 ///
 /// Hostname ::= (* standard IETF hostname specification *)
+/// 
 /// IpAddress ::= (* standard IPv4 or IPv6 address specification *)
+/// 
 /// PortNumber ::= (* standard TCP/UDP port number specification *)
+/// 
 /// Duration ::= [0-9]+ (* integer milliseconds *)
 /// ```
 ///
@@ -222,7 +277,7 @@ pub enum ParseConnectionString {
     RequiredPartCount { expected: usize, given: usize },
 
     #[error(
-        "Connection strings have a maximum {expected} optional components, parser found {given}."
+        "Connection strings have a maximum {expected} optional components, parser found {given}"
     )]
     OptionalPartCount { expected: usize, given: usize },
 
@@ -230,6 +285,18 @@ pub enum ParseConnectionString {
         "An error occured parsing the input for an optional part, missing an assignment in '{input}'"
     )]
     MissingOptionalPartAssign { input: String },
+
+    #[error(
+        "Invalid COM port name: '{name}'"
+    )]
+    #[cfg(target_os = "windows")]
+    InvalidComPort { name: String },
+
+    #[error(
+        "Device path is not absolute: '{path:?}'"
+    )]
+    #[cfg(not(target_os = "windows"))]
+    DevicePathNotAbsolute { path: PathBuf },
 
     #[error("Optional field name {0} is not known for the current connection type.")]
     UnknownOptionalPartName(String),
@@ -243,8 +310,13 @@ pub enum ParseConnectionString {
     #[error("An error occured parsing the input as a float value; error: {0}")]
     ParseFloat(#[from] ParseFloatError),
 
-    #[error("An error occured parsing the input as a variant of enum `{name}`; value: {value};")]
+    #[error("An error occured parsing the input as a variant of enum `{name}`; value: {value}")]
     ParseEnum { name: &'static str, value: String },
+
+    #[error(
+        "Connection string is missing, or has an invalid, type prefix; expected one of: 'ip', 'serial', or 'rfham'"
+    )]
+    MissingOrInvalidConnectionPrefix,
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -462,31 +534,52 @@ impl From<IpConnection> for Connection {
     }
 }
 
+impl FromStr for Connection {
+    type Err = ParseConnectionString;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if s.is_empty() {
+            error!("Empty connection string");
+            Err(ParseConnectionString::Empty)
+        } else if s.starts_with("rfham:") {
+            Ok(Self::Ip(IpConnection::from_str(s)?))
+        } else if s.starts_with("ip:") {
+            Ok(Self::Ip(IpConnection::from_str(s)?))
+        } else if s.starts_with("serial:") {
+            Ok(Self::Serial(SerialConnection::from_str(s)?))
+        } else {
+            error!("MissingOrInvalidConnectionPrefix: {s}");
+            Err(ParseConnectionString::MissingOrInvalidConnectionPrefix)
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------------------------
 // Implementations ❯ SerialConnection
 // ------------------------------------------------------------------------------------------------
 
 impl Display for SerialConnection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SerialConnection")
-            .field(
-                "port",
-                &format!(
-                    "{}",
-                    match &self.port {
-                        SerialPortIdentity::Path(path) => path.display().to_string(),
-                        SerialPortIdentity::Probe(urn) => urn.to_string(),
-                    }
-                ),
-            )
-            .field("baud_rate", &self.baud_rate)
-            .field("char_size", &self.char_size)
-            .field("stop_bits", &self.stop_bits)
-            .field("parity", &self.parity)
-            .field("flow_control", &self.flow_control)
-            .field("read_timeout", &self.read_timeout)
-            .field("write_timeout", &self.write_timeout)
-            .finish()
+        format!("serial:{}:{}", self.port, self.baud_rate).fmt(f)?;
+        if let Some(stop_bits) = self.stop_bits {
+            write!(f, ";stop_bits={}", stop_bits)?;
+        }
+        if let Some(char_size) = self.char_size {
+            write!(f, ";char_size={}", char_size)?;
+        }
+        if let Some(parity) = self.parity {
+            write!(f, ";parity={}", parity)?;
+        }
+        if let Some(flow_control) = self.flow_control {
+            write!(f, ";flow_control={}", flow_control)?;
+        }
+        if let Some(read_timeout) = self.read_timeout {
+            write!(f, ";read_timeout={}", read_timeout.as_millis())?;
+        }
+        if let Some(write_timeout) = self.write_timeout {
+            write!(f, ";write_timeout={}", write_timeout.as_millis())?;
+        }
+        Ok(())
     }
 }
 
@@ -504,11 +597,29 @@ impl FromStr for SerialConnection {
                     given: top_parts.len() - 1,
                 });
             }
+
             // split from the right, if the laft-hand side is a URN it contains a colon.
-            let (port, baud_rate) = top_parts[0].rsplit_once(':').unwrap();
-            let mut connection = if port.starts_with("rfham:") {
-                SerialConnection::new_probe(
-                    UniversalRigName::from_str(port)?,
+            let (port_or_rig, baud_rate) = top_parts[0].rsplit_once(':').unwrap();
+            let mut connection = if let Some(path) = port_or_rig.strip_prefix("serial:") {
+                let path = PathBuf::from(path);
+                if path.is_absolute() {
+                    SerialConnection::new(
+                        path,
+                        BaudRate::from_repr(u32::from_str(baud_rate)?).ok_or(
+                            ParseConnectionString::ParseEnum {
+                                name: "BaudRate",
+                                value: baud_rate.to_string(),
+                            },
+                        )?,
+                    )
+                } else {
+                    return Err(ParseConnectionString::DevicePathNotAbsolute {
+                        path,
+                    });
+                }
+            } else if let Some(rig_name) = port_or_rig.strip_prefix("rfham:") {
+               SerialConnection::new_probe(
+                    UniversalRigName::from_str(rig_name)?,
                     BaudRate::from_repr(u32::from_str(baud_rate)?).ok_or(
                         ParseConnectionString::ParseEnum {
                             name: "BaudRate",
@@ -517,15 +628,8 @@ impl FromStr for SerialConnection {
                     )?,
                 )
             } else {
-                SerialConnection::new(
-                    PathBuf::from(port),
-                    BaudRate::from_repr(u32::from_str(baud_rate)?).ok_or(
-                        ParseConnectionString::ParseEnum {
-                            name: "BaudRate",
-                            value: baud_rate.to_string(),
-                        },
-                    )?,
-                )
+                error!("MissingOrInvalidConnectionPrefix: {s}");
+                return Err(ParseConnectionString::MissingOrInvalidConnectionPrefix);
             };
 
             for optional in top_parts.into_iter().skip(1) {
@@ -598,14 +702,13 @@ impl FromStr for SerialConnection {
                             ));
                         }
                     }
-                } else {
+               } else {
                     error!("Failed on parsing optional part, missing '='");
                     return Err(ParseConnectionString::MissingOptionalPartAssign {
                         input: optional.to_string(),
                     });
                 }
             }
-
             Ok(connection)
         }
     }
@@ -776,19 +879,34 @@ impl SerialConnection {
     }
 }
 
+
+// ------------------------------------------------------------------------------------------------
+
+impl Display for SerialPortIdentity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SerialPortIdentity::Path(path) => write!(f, "{}", path.display()),
+            SerialPortIdentity::Probe(probe_for) => write!(f, "{}", probe_for),
+        }
+    }
+}
 // ------------------------------------------------------------------------------------------------
 // Implementations ❯ IPConnection
 // ------------------------------------------------------------------------------------------------
 
 impl Display for IpConnection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("IpConnection")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("connect_timeout", &self.connect_timeout)
-            .field("read_timeout", &self.read_timeout)
-            .field("write_timeout", &self.write_timeout)
-            .finish()
+        format!("ip{}:{}", self.host, self.port).fmt(f)?;
+        if let Some(connect_timeout) = self.connect_timeout {
+            write!(f, ";connect_timeout={}", connect_timeout.as_millis())?;
+        }
+        if let Some(read_timeout) = self.read_timeout {
+            write!(f, ";read_timeout={}", read_timeout.as_millis())?;
+        }
+        if let Some(write_timeout) = self.write_timeout {
+            write!(f, ";write_timeout={}", write_timeout.as_millis())?;
+        }
+        Ok(())
     }
 }
 
@@ -798,7 +916,7 @@ impl FromStr for IpConnection {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s.is_empty() {
             Err(ParseConnectionString::Empty)
-        } else {
+        } else if let Some(s) = s.strip_prefix("ip:") { 
             let top_parts = s.split(';').collect::<Vec<_>>();
             if top_parts.len() > 4 {
                 return Err(ParseConnectionString::OptionalPartCount {
@@ -846,8 +964,10 @@ impl FromStr for IpConnection {
                     });
                 }
             }
-
             Ok(connection)
+        } else {
+            error!("MissingOrInvalidConnectionPrefix: {s}");
+            Err(ParseConnectionString::MissingOrInvalidConnectionPrefix)
         }
     }
 }
