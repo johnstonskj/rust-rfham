@@ -399,7 +399,6 @@ impl Transport {
         Ok(total_read)
     }
 
-
     ///
     /// Return a reference to the transport's statistics.
     ///
@@ -408,6 +407,25 @@ impl Transport {
     ///
     pub fn statistics(&self) -> impl Statistics {
         self.stats
+    }
+
+    fn log_statistics(&self) {
+        let log_trace_count = env::var("RFHAM_LOG_TRANSPORT_STATS_COUNT")
+            .map(|v| v.parse::<u64>().unwrap_or(LOG_TRANSPORT_STATS_COUNT))
+            .unwrap_or(LOG_TRANSPORT_STATS_COUNT);
+        if (transport.stats.messages_received + transport.stats.messages_sent).is_multiple_of(log_trace_count) {
+            tracing::info!(
+                "statistics {}, {}",
+                transport.label,
+                transport
+                    .stats
+                    .snapshot()
+                    .iter()
+                    .map(u64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
     }
 }
 
