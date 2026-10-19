@@ -1,0 +1,20 @@
+{
+  "format": "rfham-work-tracker",
+  "version": 1,
+  "nextId": 5,
+  "tasks": [
+    {
+      "id": "T-4",
+      "title": "config unit tests",
+      "description": "Move tests from `src/config/mod.rs` into `tests/test_config_serialization.rs`.\n\n1. remove the `mod tests` wrapper\n2. replace `use super::*` with `use rfham_qsolog::config::{..}` and only those types required.\n3. add more tests to cover different type cases.",
+      "status": "backlog",
+      "priority": "medium",
+      "component": "general",
+      "assignee": "",
+      "parentId": null,
+      "createdBy": "user",
+      "createdAt": "2026-10-16T20:36:45.159Z",
+      "updatedAt": "2026-10-16T20:36:45.159Z"
+    }
+  ]
+}
