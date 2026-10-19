@@ -55,7 +55,7 @@ use url::Url;
 // Public Types
 // ------------------------------------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Agency {
     name: Label,
     abbreviation: Option<Name>,
@@ -64,7 +64,7 @@ pub struct Agency {
     url: Option<Url>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, DeserializeFromStr, SerializeDisplay)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, DeserializeFromStr, SerializeDisplay)]
 pub enum AgencyKind {
     // An organization recognized as the publisher of standards governing a particular domain.
     StandardsSetting,
