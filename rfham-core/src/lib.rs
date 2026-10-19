@@ -144,6 +144,7 @@ pub mod fmt;
 pub mod frequencies;
 pub use frequencies::Frequency;
 pub mod licenses;
+pub mod modes;
 pub mod names;
 pub use names::Name;
 pub mod power;

@@ -131,5 +131,4 @@ pub mod actors;
 pub mod asyncs;
 pub mod entities;
 pub mod features;
-pub mod modes;
 pub mod replies;

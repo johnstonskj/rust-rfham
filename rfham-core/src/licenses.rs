@@ -28,6 +28,22 @@ pub struct LicenseClass {
 }
 
 // ------------------------------------------------------------------------------------------------
+// Public Functions
+// ------------------------------------------------------------------------------------------------
+
+pub fn license_fcc_technician() -> LicenseClass {
+    LicenseClass::active(LicenseKey::new_unchecked("T"), 1, "Technician")
+}
+
+pub fn license_fcc_general() -> LicenseClass {
+    LicenseClass::active(LicenseKey::new_unchecked("G"), 2, "General")
+}
+
+pub fn license_fcc_extra() -> LicenseClass {
+    LicenseClass::active(LicenseKey::new_unchecked("E"), 3, "Extra")
+}
+
+// ------------------------------------------------------------------------------------------------
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
