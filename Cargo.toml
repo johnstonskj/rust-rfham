@@ -20,6 +20,8 @@ members = [
     "rfham-services",
 ]
 
+
+# =============================================================================
 [workspace.package]
 edition = "2024"
 repository = "https://github.com/johnstonskj/rust-rfham"
@@ -27,6 +29,8 @@ homepage = "https://simonkjohnston.life/rust-rfham"
 license = "MIT OR Apache-2.0"
 keywords = ["ham", "radio"]
 
+
+# =============================================================================
 [workspace.dependencies]
 base64 = "0.23"
 chrono = { version = "0.4.45", default-features = false, features = [
@@ -106,6 +110,7 @@ rustls = "0.23.45"
 # ^^^^^ !!!!!!!!!! SECURITY OVERRIDES !!!!!!!!!! ^^^^^
 
 
+# =============================================================================
 [workspace.lints.rust]
 exported_private_dependencies = "deny"
 anonymous_parameters = "deny"
