@@ -10,11 +10,15 @@ homepage.workspace = true
 license.workspace = true
 keywords.workspace = true
 
+
+# =============================================================================
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--generate-link-to-definition"]
 targets = ["x86_64-unknown-linux-gnu"]
 
+
+# =============================================================================
 [dependencies]
 rfham-bands = { version = "0.1.1", path = "../rfham-bands" }
 rfham-core = { version = "0.1.1", path = "../rfham-core" }
@@ -37,8 +41,12 @@ xdirs = { workspace = true }
 [dev-dependencies]
 pretty_assertions = { workspace = true }
 
+
+# =============================================================================
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies.wasm-bindgen-test]
 workspace = true
 
+
+# =============================================================================
 [lints]
 workspace = true

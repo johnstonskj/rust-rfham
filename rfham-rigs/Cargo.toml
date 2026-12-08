@@ -16,6 +16,8 @@ all-features = true
 rustdoc-args = ["--generate-link-to-definition"]
 targets = ["x86_64-unknown-linux-gnu"]
 
+
+# =============================================================================
 [features]
 default = ["transport", "protocol", "elecraft"]
 
@@ -105,6 +107,8 @@ yaesu = []
 ## For the high-level entity API.
 entity-api = []
 
+
+# =============================================================================
 [dependencies]
 rfham-config = { version = "0.1.1", path = "../rfham-config" }
 rfham-core = { version = "0.1.1", path = "../rfham-core" }
@@ -128,5 +132,7 @@ tracing = { workspace = true }
 [dev-dependencies]
 pretty_assertions = { workspace = true }
 
+
+# =============================================================================
 [lints]
 workspace = true

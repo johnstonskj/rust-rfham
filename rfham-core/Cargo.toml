@@ -22,6 +22,8 @@ targets = ["x86_64-unknown-linux-gnu"]
 [package.metadata.playground]
 features = ["std"]
 
+
+# =============================================================================
 [features]
 default = ["std"]
 #! This library supports `no_std` if you set `default-features` to `false`.
@@ -39,6 +41,8 @@ std = [
     "url/std",
 ]
 
+
+# =============================================================================
 [dependencies]
 document-features = { workspace = true }
 num-rational = { workspace = true }
@@ -55,8 +59,12 @@ url = { workspace = true }
 [dev-dependencies]
 pretty_assertions = { workspace = true }
 
+
+# =============================================================================
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies.wasm-bindgen-test]
 workspace = true
 
+
+# =============================================================================
 [lints]
 workspace = true

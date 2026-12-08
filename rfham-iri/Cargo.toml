@@ -14,6 +14,8 @@ rall-features = true
 ustdoc-args = ["--generate-link-to-definition"]
 targets = ["x86_64-unknown-linux-gnu"]
 
+
+# =============================================================================
 [features]
 default = ["std", "serde"]
 #! This library supports `no_std` if you set `default-features` to `false`.
@@ -27,6 +29,8 @@ serde = ["dep:serde", "alloc"]
 ## Enables the `std` library, and associated feature in dependencies.
 std = ["serde?/std"]
 
+
+# =============================================================================
 [dependencies]
 rfham-core = { version = "0.1.1", path = "../rfham-core" }
 
@@ -36,5 +40,7 @@ strum = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 
+
+# =============================================================================
 [lints]
 workspace = true

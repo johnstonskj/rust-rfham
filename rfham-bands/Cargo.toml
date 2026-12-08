@@ -18,6 +18,8 @@ targets = ["x86_64-unknown-linux-gnu"]
 [package.metadata.playground]
 features = ["std"]
 
+
+# =============================================================================
 [features]
 default = ["std"]
 std = [
@@ -30,6 +32,8 @@ std = [
 ]
 no-color = ["std", "colored/no-color"]
 
+
+# =============================================================================
 [dependencies]
 rfham-core = { version = "0.1.1", path = "../rfham-core" }
 rfham-itu = { version = "0.1.2", path = "../rfham-itu" }
@@ -42,8 +46,12 @@ serde_with = { workspace = true }
 thiserror = { workspace = true }
 uom = { workspace = true }
 
+
+# =============================================================================
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies.wasm-bindgen-test]
 workspace = true
 
+
+# =============================================================================
 [lints]
 workspace = true

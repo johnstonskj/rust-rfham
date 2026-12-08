@@ -22,13 +22,14 @@ targets = ["x86_64-unknown-linux-gnu"]
 [package.metadata.playground]
 features = ["std"]
 
-[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies.wasm-bindgen-test]
-version = "0.3"
 
+# =============================================================================
 [features]
 default = ["std"]
 std = []
 
+
+# =============================================================================
 [dependencies]
 rfham-core = { version = "0.1.1", path = "../rfham-core" }
 rfham-geo = { version = "0.1.1", path = "../rfham-geo" }
@@ -41,5 +42,12 @@ serde_with = { workspace = true }
 [dev-dependencies]
 pretty_assertions = { workspace = true }
 
+
+# =============================================================================
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies.wasm-bindgen-test]
+version = "0.3"
+
+
+# =============================================================================
 [lints]
 workspace = true

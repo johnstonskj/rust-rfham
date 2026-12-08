@@ -10,10 +10,14 @@ homepage.workspace = true
 license.workspace = true
 keywords.workspace = true
 
+
+# =============================================================================
 [[bin]]
 name = "rfham"
 path = "src/main.rs"
 
+
+# =============================================================================
 [dependencies]
 rfham-antennas = { version = "0.1.1", path = "../rfham-antennas" }
 rfham-bands = { version = "0.1.1", path = "../rfham-bands" }
