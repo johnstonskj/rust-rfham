@@ -2,11 +2,9 @@
 name = "rfham-cli"
 description = "CLI for accessing RF-Ham tools."
 version = "0.1.1"
-readme = "README.md"
 publish = true
 
 edition.workspace = true
-authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 license.workspace = true
@@ -28,11 +26,7 @@ rfham-markdown = { version = "0.1.1", path = "../rfham-markdown" }
 rfham-rigs = { version = "0.1.0", path = "../rfham-rigs" }
 rfham-services = { version = "0.1.0", path = "../rfham-services" }
 
-clap = { workspace = true }
-clap_complete = { workspace = true }
-clap-verbosity-flag = { workspace = true }
-colorchoice = { workspace = true }
-colorchoice-clap = { workspace = true }
+clicmd = { workspace = true }
 colored = { workspace = true }
 crossterm = { workspace = true }
 icu_locale_core = { workspace = true }

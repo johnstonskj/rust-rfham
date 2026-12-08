@@ -1,0 +1,28 @@
+coverage:
+  status:
+    project:
+      default:
+        target: 85%
+        threshold: 5%
+
+component_management:
+  individual_components:
+    - component_id: error
+      name: Error Management
+      paths:
+        - src/error.rs
+
+    - component_id: api
+      name: API Layer
+      paths:
+        - src/api/**
+
+    - component_id: protocol
+      name: Protocol Layer
+      paths:
+        - src/protocol/**
+
+    - component_id: transport
+      name: Transport Layer
+      paths:
+        - src/transport/**

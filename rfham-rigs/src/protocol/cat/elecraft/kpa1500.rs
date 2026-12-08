@@ -1307,7 +1307,7 @@ impl_cat_command!(
 
 impl_cat_command!(GetAdcReadings => b"^AD");
 impl_cat_command_with_response!(GetAdcReadings => 11, |bytes: &[u8]| {
-    Ok(AdcReadings {
+    Ok::<AdcReadings, RigError>(AdcReadings {
         drain_voltage_dv: u16_from_ascii(&bytes[0..3])?,
         drain_current_da: u16_from_ascii(&bytes[4..7])?,
         supply_voltage_dv: u16_from_ascii(&bytes[8..11])?,
@@ -1407,7 +1407,7 @@ impl_cat_command!(SetAttenuatorReleaseTime => b"^AR" with Some |cmd: &SetAttenua
 
 impl_cat_command!(GetAtuStatus => b"^AS");
 impl_cat_command_with_response!(GetAtuStatus => 3, |bytes: &[u8]| {
-    Ok(AtuStatus {
+    Ok::<AtuStatus, RigError>(AtuStatus {
         tuning: bytes[0] == b'1',
         in_line: bytes[1] == b'1',
         preset_loaded: bytes[2] == b'1',
@@ -1658,7 +1658,7 @@ impl_cat_command!(
 
 impl_cat_command!(GetPowerStatusSummary => b"^PWR");
 impl_cat_command_with_response!(GetPowerStatusSummary => 19, |bytes: &[u8]| {
-    Ok(PowerStatusSummary {
+    Ok::<PowerStatusSummary, RigError>(PowerStatusSummary {
         power_w: u16_from_ascii(&bytes[0..4])?,
         swr_d: u16_from_ascii(&bytes[5..9])?,
         reflected_w: u16_from_ascii(&bytes[10..14])?,
@@ -1727,7 +1727,7 @@ impl_cat_command_with_response!(GetTransceiverVoltage => 3, u16_from_ascii => u1
 
 impl_cat_command!(GetPaVoltageCurrent => b"^VI");
 impl_cat_command_with_response!(GetPaVoltageCurrent => 9, |bytes: &[u8]| {
-    Ok(PaVoltageCurrent {
+    Ok::<PaVoltageCurrent, RigError>(PaVoltageCurrent {
         voltage_dv: u16_from_ascii(&bytes[0..4])?,
         current_da: u16_from_ascii(&bytes[5..9])?,
     })
@@ -1737,7 +1737,7 @@ impl_cat_command_with_response!(GetPaVoltageCurrent => 9, |bytes: &[u8]| {
 
 impl_cat_command!(GetPowerAndSwr => b"^WS");
 impl_cat_command_with_response!(GetPowerAndSwr => 11, |bytes: &[u8]| {
-    Ok(PowerAndSwr {
+    Ok::<PowerAndSwr, RigError>(PowerAndSwr {
         power_w: u16_from_ascii(&bytes[0..5])?,
         swr_d: u16_from_ascii(&bytes[6..11])?,
     })
@@ -1747,7 +1747,7 @@ impl_cat_command_with_response!(GetPowerAndSwr => 11, |bytes: &[u8]| {
 
 impl_cat_command!(GetRadioInterface => b"^XI");
 impl_cat_command_with_response!(GetRadioInterface => 3, |bytes: &[u8]| {
-    Ok(RadioInterface {
+    Ok::<RadioInterface, RigError>(RadioInterface {
         interface_type: u8_from_ascii(&bytes[0..2])?,
         option: bytes[2] - b'0',
     })

@@ -1,7 +1,7 @@
 use crate::{
-    OnceCommand,
     error::{CliError, no_band_plan_for_country},
 };
+use clicmd::CommandOnce;
 use rfham_antennas::SimpleDipole;
 use rfham_bands::{uk_rsgb::rsgb_band_plan, us_fcc::arrl_voluntary_band_plan};
 use rfham_core::{StringLike, countries::CountryCode};
@@ -23,11 +23,11 @@ pub struct CalculateAntennaLengths {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for CalculateAntennaLengths {
+impl CommandOnce for CalculateAntennaLengths {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         let band_plan = match self.country.as_str() {
             "UK" => rsgb_band_plan(),
             "US" => arrl_voluntary_band_plan(),

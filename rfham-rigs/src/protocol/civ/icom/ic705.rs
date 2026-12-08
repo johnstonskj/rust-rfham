@@ -12,7 +12,7 @@
 use core::str::FromStr;
 
 use crate::protocol::{
-    Frequency,
+    Frequency, Response,
     civ::{BcdString, BusAddress},
 };
 
@@ -264,7 +264,7 @@ impl_civ_command!(
 impl_civ_command_with_response!(
     GetOperatingFrequency => 0x03, |bytes| {
         let bcd = BcdString::from_bytes(bytes)?;
-        Ok(Frequency::from_str(&bcd.decode_to_string())?)
+        Ok(Response::Reply(Frequency::from_str(&bcd.decode_to_string())?))
     } => Frequency
 );
 

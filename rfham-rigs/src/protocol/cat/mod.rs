@@ -49,24 +49,23 @@ struct CatMessageValidator;
 // ------------------------------------------------------------------------------------------------
 
 impl ResponseMessageValidator for CatMessageValidator {
-    type ResponseType = Message<'_>;
 
     fn validate(
         &self,
         cat: &Protocol,
-        message: Vec<u8>,
-    ) -> Result<Response<Message<'_>>, RigError> {
+        message: Message,
+    ) -> Result<Response<Message>, RigError> {
         let last_sent = cat.last_message_sent();
-        if message == last_sent {
+        if message == *last_sent {
             info!("CAT decode received echo of last message sent.");
             Ok(Response::Echo)
-        } else if message == &[b'?'] {
+        } else if message == [b'?'] {
             error!("CAT decode received state or syntax error response");
             Err(RigError::ProtocolBadCommand)
-        } else if message == &[b'E'] {
+        } else if message == [b'E'] {
             error!("CAT decode received communication error response");
             Err(RigError::ProtocolCommunicationError)
-        } else if message == &[b'O'] {
+        } else if message == [b'O'] {
             error!("CAT decode received overflow error response");
             Err(RigError::ProtocolBufferOverflow)
         } else {

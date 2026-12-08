@@ -76,7 +76,7 @@ macro_rules! define_civ_command {
 #[allow(unused)]
 macro_rules! impl_civ_command {
     ($type:ident => $id:literal $( : $sub:literal )? with Some $arg_fn:expr) => {
-        impl_command!($type => $id $( : $sub )? with |arg|{
+        impl_civ_command!($type => $id $( : $sub )? with |arg|{
             Ok(Some($arg_fn(arg)))
         });
     };
@@ -101,7 +101,7 @@ macro_rules! impl_civ_command {
         impl_civ_command!(@constructors $type);
     };
     ($type:ident) => {
-        fn to_message(&self) -> Result<$crate::transport::message::Message<'_>, $crate::error::RigError> {
+        fn to_message(&self) -> Result<$crate::transport::message::Message, $crate::error::RigError> {
             Ok(std::iter::once(self.to_address.into())
                 .chain(std::iter::once(self.from_address.into()))
                 .chain(self.command_id().iter().copied())
@@ -156,10 +156,10 @@ macro_rules! impl_civ_command_with_response {
                 $len
             }
 
-            fn parse(
+            fn parse_response_message(
                 &self,
-                message: &$crate::protocol::Response<$response_type>,
-            ) -> Result<Self::Response, $crate::error::RigError> {
+                message: &$crate::transport::Message,
+            ) -> Result<$crate::protocol::Response<Self::Response>, $crate::error::RigError> {
                 let response = $crate::protocol::civ::common::validate_response(
                     message.as_bytes(),
                     <Self as $crate::protocol::Command>::command_id(self),
@@ -179,15 +179,19 @@ macro_rules! impl_civ_command_with_response {
                 $len
             }
 
-            fn parse(
+            fn parse_response_message(
                 &self,
-                message: &$crate::protocol::Response<'_>,
-            ) -> Result<Self::Response, $crate::error::RigError> {
+                message: &$crate::transport::Message,
+            ) -> Result<$crate::protocol::Response<Self::Response>, $crate::error::RigError> {
                 let response = $crate::protocol::civ::common::validate_response(
                     message.as_bytes(),
                     <Self as $crate::protocol::Command>::command_id(self),
                 )?;
-                <$inner as ::std::convert::TryFrom<&[u8]>>::try_from(response)
+                Ok(
+                    $crate::protocol::Response::Reply(
+                        <$inner as ::std::convert::TryFrom<&[u8]>>::try_from(response)?
+                    )
+                )
             }
         }
     };
@@ -202,10 +206,10 @@ macro_rules! impl_civ_command_with_response {
                 1
             }
 
-            fn parse(
+            fn parse_response_message(
                 &self,
-                message: &$crate::protocol::Response<'_>,
-            ) -> Result<Self::Response, $crate::error::RigError> {
+                message: &$crate::transport::Message,
+            ) -> Result<$crate::protocol::Response<Self::Response>, $crate::error::RigError> {
                 if self.expected_response_length() != 1 {
                     Err($crate::error::invalid_response_length(
                         1,
@@ -217,9 +221,9 @@ macro_rules! impl_civ_command_with_response {
                         <Self as $crate::protocol::Command>::command_id(self),
                         self.expected_response_length(),
                     )?;
-                    <$inner>::from_repr(response[0]).ok_or_else(|| {
+                    Ok($crate::protocol::Response::Reply(<$inner>::from_repr(response[0]).ok_or_else(|| {
                         $crate::error::enum_parse(format!("{:02X?}", response), stringify!($inner))
-                    })
+                    })?))
                 }
             }
         }

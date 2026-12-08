@@ -1,9 +1,8 @@
 use crate::{
-    OnceCommand,
     command::callsign::{LookupCallSign, ValidateCallSign},
     error::CliError,
 };
-use clap::{Args, Subcommand};
+use clicmd::{CommandOnce, clap::{Args, Subcommand}};
 use rfham_config::load_global_config;
 use std::process::ExitCode;
 
@@ -34,11 +33,11 @@ pub struct CmdLookupCallSign {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for CallSignCommands {
+impl CommandOnce for CallSignCommands {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         load_global_config()?;
         match self {
             Self::Validate(cmd) => cmd.execute(),
@@ -47,11 +46,11 @@ impl OnceCommand for CallSignCommands {
     }
 }
 
-impl OnceCommand for CmdValidateCallSign {
+impl CommandOnce for CmdValidateCallSign {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         ValidateCallSign::new(self.callsign).execute()
     }
 }

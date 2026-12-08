@@ -8,20 +8,23 @@
 //!
 //!
 
-use std::borrow::Cow;
+use smallvec::SmallVec;
+use crate::error::RigError;
 
 // ------------------------------------------------------------------------------------------------
 // Public Types
 // ------------------------------------------------------------------------------------------------
 
+pub const MESSAGE_INTERNAL_BUFFER_LENGTH: usize = 64;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Message<'a>(Cow<'a, [u8]>);
+pub struct Message(Box<smallvec::SmallVec<[u8; MESSAGE_INTERNAL_BUFFER_LENGTH]>>);
 
 // ------------------------------------------------------------------------------------------------
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl std::fmt::Display for Message<'_> {
+impl std::fmt::Display for Message {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if f.alternate() {
             write!(
@@ -43,74 +46,92 @@ impl std::fmt::Display for Message<'_> {
     }
 }
 
-impl<'a> From<Cow<'a, [u8]>> for Message<'a> {
-    fn from(cow: Cow<'a, [u8]>) -> Self {
-        Message(cow)
+impl From<smallvec::SmallVec<[u8; MESSAGE_INTERNAL_BUFFER_LENGTH]>> for Message {
+    fn from(sv: smallvec::SmallVec<[u8; MESSAGE_INTERNAL_BUFFER_LENGTH]>) -> Self {
+        Message(Box::new(sv))
     }
 }
 
-impl From<Vec<u8>> for Message<'_> {
+impl From<Vec<u8>> for Message {
     fn from(vec: Vec<u8>) -> Self {
-        Message(Cow::Owned(vec))
+        Message(Box::new(smallvec::SmallVec::from_vec(vec)))
     }
 }
 
-impl<'a> From<&'a [u8]> for Message<'a> {
-    fn from(slice: &'a [u8]) -> Self {
-        Message(Cow::Borrowed(slice))
+impl From<&[u8]> for Message {
+    fn from(slice: &[u8]) -> Self {
+        Message(Box::new(smallvec::SmallVec::from_slice(slice)))
     }
 }
 
-impl<'a> From<&'a Message<'a>> for Vec<u8> {
-    fn from(message: &'a Message<'a>) -> Self {
-        message.to_vec()
+impl From<&Message> for Vec<u8> {
+    fn from(message: &Message) -> Self {
+        message.0.to_vec()
     }
 }
 
-impl<const N: usize> PartialEq<&[u8; N]> for Message<'_> {
-    fn eq(&self, other: &&[u8; N]) -> bool {
-        self.as_bytes() == *other
-    }
-}
-
-impl PartialEq<&[u8]> for Message<'_> {
+impl PartialEq<&[u8]> for Message {
     fn eq(&self, other: &&[u8]) -> bool {
         self.as_bytes() == *other
     }
 }
 
-impl PartialEq<Vec<u8>> for Message<'_> {
+impl PartialEq<[u8]> for Message {
+    fn eq(&self, other: &[u8]) -> bool {
+        self.as_bytes() == other
+    }
+}
+
+impl<const N: usize> PartialEq<[u8; N]> for Message {
+    fn eq(&self, other: &[u8; N]) -> bool {
+        self.as_bytes() == other
+    }
+}
+
+impl PartialEq<Vec<u8>> for Message {
     fn eq(&self, other: &Vec<u8>) -> bool {
         self.as_bytes() == other.as_slice()
     }
 }
 
-impl AsRef<[u8]> for Message<'_> {
+impl AsRef<[u8]> for Message {
     fn as_ref(&self) -> &[u8] {
         self.as_bytes()
     }
 }
 
-impl<'a> Message<'a> {
+impl Default for Message {
+    fn default() -> Self {
+        Message(Box::new(SmallVec::default()))
+    }
+}
+
+impl Message {
     ///
     /// Construct a new message with the specified length, initialized with zeros.
     ///
-    pub fn new(length: usize) -> Self {
-        Message(Cow::Owned(vec![0u8; length]))
+    pub fn with_capacity(n: usize) -> Self {
+        Message(Box::new(SmallVec::with_capacity(n)))
     }
 
     ///
     /// Return the underlying byte slice of the message.
     ///
     pub fn as_bytes(&self) -> &[u8] {
-        &self.0
+        &self.0.as_slice()
     }
 
     ///
-    /// Return the underlying `Cow` of the message.
+    /// Return the underlying byte slice of the message converted to ASCII bytes.
     ///
-    pub fn as_cow(&self) -> &Cow<'a, [u8]> {
-        &self.0
+    pub fn as_ascii_digits(&self) -> Result<Vec<u8>, RigError> {
+        self.as_bytes().iter().map(|b| {
+            if b.is_ascii_digit() {
+                Ok(*b - b'0')
+            } else {
+                Err(RigError::InvalidAsciiByte { byte: *b })
+            }
+        }).collect()
     }
 
     ///
@@ -128,9 +149,9 @@ impl<'a> Message<'a> {
     }
 
     ///
-    /// Return the underlying data as a vector of bytes.
+    /// Return the underlying data as a small vector of bytes.
     ///
-    pub fn to_vec(&self) -> Vec<u8> {
-        self.0.to_vec()
+    pub fn to_vec(&self) -> SmallVec<[u8; MESSAGE_INTERNAL_BUFFER_LENGTH]> {
+        *self.0.clone()
     }
 }

@@ -1,0 +1,21 @@
+# Default features, in release mode
+[default_release]
+release = true
+
+# All features, in debug mode
+[all_features]
+all-features = true
+
+# Transport, in debug mode
+[transport]
+no-default-features = true
+features = "transport"
+
+# Protocol feature, in debug mode
+[protocol]
+no-default-features = true
+features = "protocol"
+
+# Common flag settings.
+[report]
+out = ["Html", "Xml"]

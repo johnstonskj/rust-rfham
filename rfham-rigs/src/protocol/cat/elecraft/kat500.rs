@@ -1470,7 +1470,7 @@ impl_cat_command_with_response!(GetErrorMessage => 0, bytes_to_vec => Vec<u8>);
 
 impl_cat_command!(GetOperatingFrequency => b"F");
 impl_cat_command_with_response!(GetOperatingFrequency => 8, |bytes| {
-    Ok(Frequency::from(u64::from(u32_from_ascii(bytes)?)))
+    Ok::<Frequency, RigError>(Frequency::from(u32_from_ascii(bytes)? as u64))
 } => Frequency);
 
 impl_cat_command!(SetOperatingFrequency => b"F" with Some |cmd: &SetOperatingFrequency| {

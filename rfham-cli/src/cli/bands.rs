@@ -1,9 +1,8 @@
 use crate::{
-    OnceCommand,
     command::bands::{ListBandPlans, ShowBandPlan, ShowItuAllocations},
     error::CliError,
 };
-use clap::{Args, Subcommand};
+use clicmd::{CommandOnce, clap::{Args, Subcommand}};
 use rfham_config::load_global_config;
 use rfham_core::countries::CountryCode;
 use rfham_itu::allocations::AllocationBand;
@@ -41,11 +40,11 @@ pub struct CmdShowBandPlan {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for BandPlanCommands {
+impl CommandOnce for BandPlanCommands {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         match self {
             Self::List => ListBandPlans.execute(),
             Self::Itu => ShowItuAllocations.execute(),
@@ -54,12 +53,12 @@ impl OnceCommand for BandPlanCommands {
     }
 }
 
-impl OnceCommand for CmdShowBandPlan {
+impl CommandOnce for CmdShowBandPlan {
     type Output = ExitCode;
     type Error = CliError;
 
     #[instrument(name = "bandplan_show")]
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         load_global_config()?;
         ShowBandPlan::new(self.country, self.band).execute()
     }

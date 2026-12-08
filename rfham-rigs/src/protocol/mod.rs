@@ -71,7 +71,7 @@ pub trait Command: Debug {
     ///
     /// Convert this command to a message that can be sent to the device.
     ///
-    fn to_message(&self) -> Result<Message<'_>, RigError>;
+    fn to_message(&self) -> Result<Message, RigError>;
 }
 
 ///
@@ -99,11 +99,10 @@ pub trait CommandWithResponse: Command {
     /// This message has already been validated by the [`ResponseMessageValidator`]
     /// and has also had any protocol preamble and terminator removed.
     ///
-    fn parse(&self, message: &Response<Message<'_>>) -> Result<Response<Self::Response>, RigError>;
+    fn parse_response_message(&self, message: &Message) -> Result<Response<Self::Response>, RigError>;
 }
 
 pub trait ResponseMessageValidator: Debug {
-    type ResponseType: Debug;
 
     ///
     /// Called by the [`Protocol::receive`](#method.receive) method to decode
@@ -126,8 +125,8 @@ pub trait ResponseMessageValidator: Debug {
     fn validate(
         &self,
         protocol: &Protocol,
-        frame: Vec<u8>,
-    ) -> Result<Response<Self::ResponseType>, RigError>;
+        frame: Message,
+    ) -> Result<Response<Message>, RigError>;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -144,8 +143,8 @@ pub struct Protocol {
     post_write_delay: Duration,
     read_partial_delay: Duration,
     // ========== protocol state management ==========
-    last_message_sent: Vec<u8>,
-    last_message_received: Vec<u8>,
+    last_message_sent: Message,
+    last_message_received: Message,
     // ========== protocol-specific components ==========
     message_preamble: Vec<u8>,
     message_terminator: Vec<u8>,
@@ -171,7 +170,7 @@ impl Protocol {
     pub fn new(
         port: Transport,
         rig_name: UniversalRigName,
-        validator: Box<dyn ResponseMessageValidator<ResponseType = Message<'_>>>,
+        validator: Box<dyn ResponseMessageValidator>,
     ) -> Self {
         info!("CivWrapper::new(..., {rig_name:?})");
         assert!(rig_name.is_rig(), "UniversalRigName must be a rig name");
@@ -180,8 +179,8 @@ impl Protocol {
             port,
             post_write_delay: Duration::from_millis(0),
             read_partial_delay: Duration::from_millis(0),
-            last_message_sent: Vec::new(),
-            last_message_received: Vec::new(),
+            last_message_sent: Message::default(),
+            last_message_received: Message::default(),
             message_preamble: Vec::new(),
             message_terminator: Vec::new(),
             minimum_message_length: 0,
@@ -227,11 +226,11 @@ impl Protocol {
         trace!("ProtocolHandler::send_and_receive({command:?})");
 
         command.validate()?;
-
         self.send(&command)?;
+
         match self.receive() {
             Err(e) => Err(e),
-            Ok(Response::Reply(response)) => Ok(Response::Reply(command.parse(&response)?)),
+            Ok(Response::Reply(response)) => Ok(Response::Reply(command.parse_response_message(&response)?)),
             Ok(Response::Echo) => Ok(Response::Echo),
             Ok(Response::TimedOut) => Ok(Response::TimedOut),
             Err(e) => Err(e),
@@ -262,7 +261,7 @@ impl Protocol {
         info!("ProtocolHandler::sending {message_buffer:02X?}");
         self.port.write_all(&message_buffer)?;
 
-        self.last_message_sent = message.to_vec();
+        self.last_message_sent = message.clone();
 
         if self.post_write_delay() > NO_DELAY {
             thread::sleep(self.post_write_delay());
@@ -274,7 +273,7 @@ impl Protocol {
     ///
     /// Attempt to receive a message. If successful it returns a [`Message`] object wrapped in `Some`.
     ///
-    pub fn receive<'a>(&mut self) -> Result<Response<Message<'a>>, RigError> {
+    pub fn receive(&mut self) -> Result<Response<Message>, RigError> {
         trace!(
             "ProtocolHandler::receive() with read_partial_delay: {:?}",
             self.read_partial_delay
@@ -327,7 +326,7 @@ impl Protocol {
         info!("ProtocolHandler::receive; calling protocol-specific validator",);
         self.validator.validate(
             self,
-            response[preamble_length..total_length - terminator_length].to_vec(),
+            Message::from(&response[preamble_length..total_length - terminator_length]),
         )
     }
 
@@ -387,15 +386,15 @@ impl Protocol {
     ///
     /// Return the last message sent by this protocol handler, without framing bytes.
     ///
-    pub const fn last_message_sent(&self) -> &[u8] {
-        self.last_message_sent.as_slice()
+    pub const fn last_message_sent(&self) -> &Message {
+        &self.last_message_sent
     }
 
     ///
     /// Return the last message received by this protocol handler, without framing bytes.
     ///
-    pub const fn last_message_received(&self) -> &[u8] {
-        self.last_message_received.as_slice()
+    pub const fn last_message_received(&self) -> &Message {
+        &self.last_message_received
     }
 }
 

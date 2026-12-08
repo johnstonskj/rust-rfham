@@ -1,9 +1,8 @@
 use crate::{
-    OnceCommand,
     command::connect::{ConnectionString, TestTransport},
     error::CliError,
 };
-use clap::{Args, Subcommand};
+use clicmd::{CommandOnce, clap::{Args, Subcommand}};
 use std::{path::PathBuf, process::ExitCode};
 
 // ------------------------------------------------------------------------------------------------
@@ -62,11 +61,11 @@ pub struct CmdTestProtocol {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for ConnectionCommands {
+impl CommandOnce for ConnectionCommands {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         match self {
             Self::Transport(cmd) => cmd.execute(),
             Self::Protocol(cmd) => cmd.execute(),
@@ -75,11 +74,11 @@ impl OnceCommand for ConnectionCommands {
     }
 }
 
-impl OnceCommand for CmdTestTransport {
+impl CommandOnce for CmdTestTransport {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         let command = TestTransport::new(
             self.config_file,
             if let Some(name) = self.profile {
@@ -96,11 +95,11 @@ impl OnceCommand for CmdTestTransport {
     }
 }
 
-impl OnceCommand for CmdTestProtocol {
+impl CommandOnce for CmdTestProtocol {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         todo!()
     }
 }

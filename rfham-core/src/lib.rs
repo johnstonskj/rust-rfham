@@ -41,7 +41,7 @@ use std::{fmt::Display, hash::Hash, str::FromStr};
 /// newtype wrapper around `String`.
 ///
 pub trait StringLike:
-    Clone + Display + PartialEq + Eq + PartialOrd + Ord + Hash + FromStr + AsRef<str> + Into<String>
+    Clone + Debug + Display + PartialEq + Eq + PartialOrd + Ord + Hash + FromStr + AsRef<str> + Into<String>
 {
     ///
     /// Maximum allowed length of the string value, used for validation and display purposes.

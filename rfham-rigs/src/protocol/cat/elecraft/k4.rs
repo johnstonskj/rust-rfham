@@ -24,7 +24,7 @@
 use crate::{
     error::{RigError, invalid_response_length},
     protocol::cat::{
-        Command, CommandWithResponse,
+        Command, CommandWithResponse, Response,
         common::{
             bytes_to_vec, format_int_ascii, sign_from_ascii_strict, u8_from_ascii, u16_from_ascii,
             u32_from_ascii, validate_response,
@@ -2176,9 +2176,9 @@ impl CommandWithResponse for GetVfoAModeAlternates {
         0
     }
 
-    fn parse(&self, message: &Message<'_>) -> Result<Vec<u8>, RigError> {
+    fn parse_response_message(&self, message: &Message) -> Result<Response<Vec<u8>>, RigError> {
         let d = validate_response(message.as_bytes(), self.command_id())?;
-        bytes_to_vec(d)
+        Ok(Response::Reply(bytes_to_vec(d)?))
     }
 }
 
@@ -2193,9 +2193,9 @@ impl CommandWithResponse for GetVfoBModeAlternates {
         0
     }
 
-    fn parse(&self, message: &Message<'_>) -> Result<Vec<u8>, RigError> {
+    fn parse_response_message(&self, message: &Message) -> Result<Response<Vec<u8>>, RigError> {
         let d = validate_response(message.as_bytes(), self.command_id())?;
-        bytes_to_vec(d)
+        Ok(Response::Reply(bytes_to_vec(d)?))   
     }
 }
 
@@ -2269,12 +2269,12 @@ impl CommandWithResponse for GetVfoAManualNotchSettings {
         7
     }
 
-    fn parse(&self, message: &Message<'_>) -> Result<ManualNotch, RigError> {
+    fn parse_response_message(&self, message: &Message) -> Result<Response<ManualNotch>, RigError> {
         let d = validate_response(message.as_bytes(), self.command_id())?;
-        Ok(ManualNotch {
+        Ok(Response::Reply(ManualNotch {
             state: d[0] == b'1',
             offset_hz: parse_signed_hz_4(&d[2..7])?,
-        })
+        }))
     }
 }
 
@@ -2289,12 +2289,12 @@ impl CommandWithResponse for GetVfoBManualNotchSettings {
         7
     }
 
-    fn parse(&self, message: &Message<'_>) -> Result<ManualNotch, RigError> {
+    fn parse_response_message(&self, message: &Message) -> Result<Response<ManualNotch>, RigError> {
         let d = validate_response(message.as_bytes(), self.command_id())?;
-        Ok(ManualNotch {
+        Ok(Response::Reply(ManualNotch {
             state: d[0] == b'1',
             offset_hz: parse_signed_hz_4(&d[2..7])?,
-        })
+        }))
     }
 }
 
@@ -2325,12 +2325,12 @@ impl CommandWithResponse for GetVfoANoiseReductionSettings {
         2
     }
 
-    fn parse(&self, message: &Message<'_>) -> Result<NoiseReduction, RigError> {
+    fn parse_response_message(&self, message: &Message) -> Result<Response<NoiseReduction>, RigError> {
         let d = validate_response(message.as_bytes(), self.command_id())?;
-        Ok(NoiseReduction {
+        Ok(Response::Reply(NoiseReduction {
             state: d[0] == b'1',
             level: d[1] - b'0',
-        })
+        }))
     }
 }
 
@@ -2345,12 +2345,12 @@ impl CommandWithResponse for GetVfoBNoiseReductionSettings {
         2
     }
 
-    fn parse(&self, message: &Message<'_>) -> Result<NoiseReduction, RigError> {
+    fn parse_response_message(&self, message: &Message) -> Result<Response<NoiseReduction>, RigError> {
         let d = validate_response(message.as_bytes(), self.command_id())?;
-        Ok(NoiseReduction {
+        Ok(Response::Reply(NoiseReduction {
             state: d[0] == b'1',
             level: d[1] - b'0',
-        })
+        }))
     }
 }
 
@@ -2459,9 +2459,9 @@ impl CommandWithResponse for GetRepeaterOffset {
         8
     }
 
-    fn parse(&self, message: &Message<'_>) -> Result<RepeaterOffset, RigError> {
+    fn parse_response_message(&self, message: &Message) -> Result<Response<RepeaterOffset>, RigError> {
         let d = validate_response(message.as_bytes(), self.command_id())?;
-        Ok(RepeaterOffset {
+        Ok(Response::Reply(RepeaterOffset {
             direction: RepeaterOffsetDirection::from_repr(d[0]).ok_or(
                 RigError::InvalidArgumentValue {
                     argument_name: "direction",
@@ -2470,7 +2470,7 @@ impl CommandWithResponse for GetRepeaterOffset {
                 },
             )?,
             offset_hz: u32_from_ascii(&d[2..8])?,
-        })
+        }))
     }
 }
 

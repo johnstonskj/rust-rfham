@@ -2,18 +2,17 @@
 name = "rfham-antennas"
 description = "Data types to represent antennas."
 version = "0.1.1"
-readme = "README.md"
 publish = true
 
 edition.workspace = true
-authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 license.workspace = true
 keywords.workspace = true
 
 [package.metadata.docs.rs]
-features = ["std"]
+all-features = true
+rustdoc-args = ["--generate-link-to-definition"]
 targets = ["x86_64-unknown-linux-gnu"]
 
 [package.metadata.playground]

@@ -1071,7 +1071,7 @@ Where *nnn* is the relative drive power level, between `000` and `100`." =>
 
 impl_cat_command!(GetAdcReadings => b"^AD");
 impl_cat_command_with_response!(GetAdcReadings => 11, |bytes: &[u8]| {
-    Ok(AdcReadings {
+    Ok::<AdcReadings, RigError>(AdcReadings {
         drain_voltage_dv: u16_from_ascii(&bytes[0..3])?,
         drain_current_da: u16_from_ascii(&bytes[4..7])?,
         supply_voltage_dv: u16_from_ascii(&bytes[8..11])?,
@@ -1180,7 +1180,7 @@ impl_cat_command!(
 
 impl_cat_command!(GetBusyStatus => b"^BY");
 impl_cat_command_with_response!(GetBusyStatus => 2, |bytes: &[u8]| {
-    Ok(BusyStatus {
+    Ok::<BusyStatus, RigError>(BusyStatus {
         busy: bytes[0] == b'1',
         ptt_asserted: bytes[1] == b'1',
     })
@@ -1402,7 +1402,7 @@ impl_cat_command!(InitiateTune => b"^TU");
 
 impl_cat_command!(GetRadioInterface => b"^XI");
 impl_cat_command_with_response!(GetRadioInterface => 3, |bytes: &[u8]| {
-    Ok(RadioInterface {
+    Ok::<RadioInterface, RigError>(RadioInterface {
         interface_type: RadioInterfaceType::from_repr(u8_from_ascii(&bytes[0..2])?).ok_or_else(|| {
             enum_parse(format!("{bytes:02X?}"), "RadioInterfaceType")
         })?,

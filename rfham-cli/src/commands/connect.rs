@@ -1,7 +1,7 @@
 use crate::{
-    OnceCommand,
     error::{CliError, config_file_missing},
 };
+use clicmd::CommandOnce;
 use rfham_config::{
     Configuration,
     connections::{Connection, IpConnection, SerialConnection},
@@ -31,11 +31,11 @@ pub enum ConnectionString {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for TestTransport {
+impl CommandOnce for TestTransport {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         let config_file_path = if let Some(config_file) = self.config_file {
             config_file
         } else {

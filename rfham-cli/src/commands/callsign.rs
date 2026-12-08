@@ -1,4 +1,5 @@
-use crate::{OnceCommand, error::CliError};
+use crate::{error::CliError};
+use clicmd::CommandOnce;
 use colored::Colorize;
 use rfham_core::callsigns::CallSign;
 use rfham_geo::grid::GridIdentifier;
@@ -27,11 +28,11 @@ pub struct LookupCallSign {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for ValidateCallSign {
+impl CommandOnce for ValidateCallSign {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         fn color_true(value: bool) -> String {
             if value {
                 format!("**{}**", "true".bold())
@@ -154,11 +155,11 @@ impl ValidateCallSign {
 }
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for LookupCallSign {
+impl CommandOnce for LookupCallSign {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         let mut writer = std::io::stdout();
         if let Ok(callsign) = CallSign::from_str(&self.callsign) {
             let provider = get_default_provider()?;

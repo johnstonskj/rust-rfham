@@ -1,7 +1,7 @@
 use crate::{
-    OnceCommand,
     error::{CliError, no_band_plan_for_country},
 };
+use clicmd::CommandOnce;
 use rfham_bands::{uk_rsgb::rsgb_band_plan, us_fcc::arrl_voluntary_band_plan};
 use rfham_core::{StringLike, countries::CountryCode};
 use rfham_itu::allocations::AllocationBand;
@@ -28,11 +28,11 @@ pub struct ShowBandPlan {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for ShowItuAllocations {
+impl CommandOnce for ShowItuAllocations {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         AllocationBand::write_markdown(&mut stdout())?;
         Ok(ExitCode::SUCCESS)
     }
@@ -40,11 +40,11 @@ impl OnceCommand for ShowItuAllocations {
 
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for ShowBandPlan {
+impl CommandOnce for ShowBandPlan {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         match self.country.as_str() {
             "UK" => rsgb_band_plan().write_markdown_with(&mut stdout(), self.bands)?,
             "US" => arrl_voluntary_band_plan().write_markdown_with(&mut stdout(), self.bands)?,
@@ -62,11 +62,11 @@ impl ShowBandPlan {
 
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for ListBandPlans {
+impl CommandOnce for ListBandPlans {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         let mut writer = std::io::stdout();
 
         header(&mut writer, 1, "Configured/Known Band Plans")?;

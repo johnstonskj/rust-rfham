@@ -2,18 +2,16 @@
 name = "rfham-geo"
 description = "Core locator data type and lookup functions for location intormation."
 version = "0.1.1"
-readme = "README.md"
 publish = true
 
 edition.workspace = true
-authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 license.workspace = true
 keywords.workspace = true
 
 [package.metadata.docs.rs]
-features = ["std"]
+all-features = true
 rustdoc-args = [
     "--generate-link-to-definition",
     "--html-in-header",

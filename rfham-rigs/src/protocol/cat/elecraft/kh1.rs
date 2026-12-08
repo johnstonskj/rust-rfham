@@ -31,12 +31,12 @@
 //!    Jan 2026.
 //!
 
-use crate::protocol::{
+use crate::{error::RigError, protocol::{
     Frequency,
     cat::common::{
         bool_from_ascii_1_0, bytes_to_vec, u8_from_ascii, u32_from_ascii, validate_integer_in_range,
     },
-};
+}};
 
 // ------------------------------------------------------------------------------------------------
 // Public Types
@@ -579,7 +579,7 @@ impl_cat_command!(
 impl_cat_command!(GetDisplayText => b"DS" for as byte line);
 
 impl_cat_command_with_response!(GetDisplayText => 18, |bytes: &[u8]| {
-    Ok(bytes[2..].to_vec())
+    Ok::<Vec<u8>, RigError>(bytes[2..].to_vec())
 } => Vec<u8>);
 
 impl GetDisplayText {
@@ -730,7 +730,7 @@ impl_cat_command_with_response!(GetTransceiverSerialNumber => 5, u32_from_ascii 
 
 impl_cat_command!(GetTransceiverStatus => b"ST");
 impl_cat_command_with_response!(GetTransceiverStatus => 3, |bytes: &[u8]| {
-    Ok(TransceiverStatus {
+    Ok::<TransceiverStatus, RigError>(TransceiverStatus {
         self_test_errors: bytes[0],
         serial_numer_assigned: bool_from_ascii_1_0(bytes[1])?,
         atu_module_found: bool_from_ascii_1_0(bytes[2])?,

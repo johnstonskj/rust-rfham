@@ -1,0 +1,28 @@
+# Default features, in release mode
+[default_release]
+release = true
+
+# All features, in debug mode
+[all_features]
+all-features = true
+
+# No std, in debug mode
+[no_std]
+no-default-features = true
+features = "alloc"
+
+# ADIF feature, in debug mode
+[default_adif]
+features = "adif"
+
+# Binary feature, in debug mode
+[default_binary]
+features = "binary"
+
+# SQL feature, in debug mode
+[sql]
+features = "sql"
+
+# Common flag settings.
+[report]
+out = ["Html", "Xml"]

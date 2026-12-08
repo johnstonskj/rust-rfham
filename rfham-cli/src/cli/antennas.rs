@@ -1,5 +1,5 @@
-use crate::{OnceCommand, command::antennas::CalculateAntennaLengths, error::CliError};
-use clap::{Args, Subcommand, ValueEnum};
+use crate::{command::antennas::CalculateAntennaLengths, error::CliError};
+use clicmd::{CommandOnce,clap::{Args, Subcommand, ValueEnum}};
 use rfham_antennas::AntennaForm;
 use rfham_config::load_global_config;
 use rfham_core::countries::CountryCode;
@@ -51,22 +51,22 @@ pub enum LengthUnits {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for AntennaCommands {
+impl CommandOnce for AntennaCommands {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         match self {
             Self::Length(cmd_antenna_length) => cmd_antenna_length.execute(),
         }
     }
 }
 
-impl OnceCommand for CmdAntennaLength {
+impl CommandOnce for CmdAntennaLength {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         load_global_config()?;
         CalculateAntennaLengths::new(self.country, self.band).execute()
     }

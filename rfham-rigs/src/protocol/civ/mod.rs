@@ -130,40 +130,39 @@ struct CivMessageValidator;
 // ------------------------------------------------------------------------------------------------
 
 impl ResponseMessageValidator for CivMessageValidator {
-    type ResponseType = Message<'_>;
 
     fn validate(
         &self,
         civ: &Protocol,
-        message: Vec<u8>,
-    ) -> Result<Response<Message<'_>>, RigError> {
+        message: Message,
+    ) -> Result<Response<Message>, RigError> {
         let last_sent = civ.last_message_sent();
         trace!("CIV validate: message: {message:02X?}, last-sent: {last_sent:02X?}");
 
-        if message[MESSAGE_IDX_TO_ADDRESS] != last_sent[MESSAGE_IDX_FROM_ADDRESS]
-            || message[MESSAGE_IDX_FROM_ADDRESS] != last_sent[MESSAGE_IDX_TO_ADDRESS]
+        if message.as_ref()[MESSAGE_IDX_TO_ADDRESS] != last_sent.as_ref()[MESSAGE_IDX_FROM_ADDRESS]
+            || message.as_ref()[MESSAGE_IDX_FROM_ADDRESS] != last_sent.as_ref()[MESSAGE_IDX_TO_ADDRESS]
         {
             error!(
                 "CIV validate: received invalid bus address pair: {:02X?} vs {:02X?}",
-                &message[MESSAGE_IDX_TO_ADDRESS..=MESSAGE_IDX_FROM_ADDRESS],
-                &last_sent[MESSAGE_IDX_TO_ADDRESS..=MESSAGE_IDX_FROM_ADDRESS],
+                &message.as_ref()[MESSAGE_IDX_TO_ADDRESS..=MESSAGE_IDX_FROM_ADDRESS],
+                &last_sent.as_ref()[MESSAGE_IDX_TO_ADDRESS..=MESSAGE_IDX_FROM_ADDRESS],
             );
             Err(RigError::InvalidBusAddressPair {
                 to_and_from: (
-                    message[MESSAGE_IDX_TO_ADDRESS],
-                    message[MESSAGE_IDX_FROM_ADDRESS],
+                    message.as_ref()[MESSAGE_IDX_TO_ADDRESS],
+                    message.as_ref()[MESSAGE_IDX_FROM_ADDRESS],
                 ),
             })
-        } else if message == last_sent {
+        } else if message == *last_sent {
             info!("CIV validate: received echo of last message sent.");
             Ok(Response::Echo)
-        } else if message == &civ_response_ok(BusAddress::new(last_sent[MESSAGE_IDX_TO_ADDRESS])) {
+        } else if message == civ_response_ok(BusAddress::new(last_sent.as_ref()[MESSAGE_IDX_TO_ADDRESS])) {
             info!(
                 "CIV validate: received Protocol 'OK' response: {:02X?}",
                 message
             );
             Ok(Response::Ok)
-        } else if message == &civ_response_ng(BusAddress::new(last_sent[MESSAGE_IDX_TO_ADDRESS])) {
+        } else if message == civ_response_ng(BusAddress::new(last_sent.as_ref()[MESSAGE_IDX_TO_ADDRESS])) {
             error!(
                 "CIV validate: received Protocol 'NG' response: {:02X?}",
                 message

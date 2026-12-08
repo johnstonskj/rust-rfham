@@ -173,6 +173,9 @@ pub enum RigError {
 
     #[error("Byte value `0x{byte:02X}` is not in range 0..=9 for a BCD value")]
     InvalidBcdDigit { byte: u8 },
+
+    #[error("Byte value `0x{byte:02X}` is not an ASCII graphic character")]
+    InvalidAsciiByte { byte: u8 },
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -67,6 +67,7 @@ use rfham_config::connections::{
 use rfham_iri::UniversalRigName;
 use serial2::{SerialPort, Settings};
 use std::{
+    env,
     fmt::{Debug, Display},
     io::{Error as IoError, ErrorKind, Read, Write},
     net::{SocketAddr, TcpStream, ToSocketAddrs},
@@ -142,43 +143,6 @@ pub trait Statistics {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Public Functions
-// ------------------------------------------------------------------------------------------------
-
-///
-/// Connect, and return, a transport described in a [`Connection`] object.
-///
-/// # Example
-///
-/// ```rust
-/// use rfham_rigs::transport::connect;
-/// use rfham_config::connections::{CBaudRate, onnection, SerialConnection};
-///
-/// let connection: Connection = Connection::Serial(
-///     SerialConnection::new(
-///         "/dev/ttyUSB0",
-///         BaudRate::Bd38400
-///     )
-/// );
-/// let transport = connect(&connection);
-/// ```
-///
-pub fn connect(config: &Connection) -> Result<impl Transport, RigError> {
-    Ok(Transport::new(
-        ConnectedTransportKind::connect(
-            config,
-        )?,
-        match config {
-            Connection::Serial(conn) => format!("{}:{}", conn.path().display(), conn.baud_rate()),
-            Connection::Ip(conn) => match conn.host() {
-                Host::HostName(name) => format!("{}:{}",name, conn.port()),
-                Host::Address(addr) => format!("{}:{}", addr, conn.port()),
-            },
-        },
-    ))
-}
-
-// ------------------------------------------------------------------------------------------------
 // Private Types
 // ------------------------------------------------------------------------------------------------
 
@@ -203,7 +167,7 @@ struct OperationStats {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Implementations
+// Implementations ❯ Transport
 // ------------------------------------------------------------------------------------------------
 
 const DEFAULT_SERIAL_TIMEOUT: Duration = Duration::from_millis(1000);
@@ -320,7 +284,7 @@ impl Transport {
     /// # Example
     ///
     /// ```rust
-    /// use rfham_rigs::transport::connect;
+    /// use rfham_rigs::transport::Transport;
     /// use rfham_config::connections::{BaudRate, Connection, SerialConnection};
     ///
     /// let connection: Connection = Connection::Serial(
@@ -329,7 +293,7 @@ impl Transport {
     ///         BaudRate::Bd38400
     ///     )
     /// );
-    /// let transport = connect(&connection);
+    /// let transport = Transport::connect(&connection).unwrap();
     /// ```
     ///
     pub fn connect(config: &Connection) -> Result<Transport, RigError> {
@@ -367,7 +331,7 @@ impl Transport {
     /// transport. It uses the `Write` trait's `write_all` method to ensure the entire message is
     /// written, and then flushes the transport.
     ///
-    pub fn write_message(&mut self, message: &message::Message<'_>) -> std::io::Result<()> {
+    pub fn write_message(&mut self, message: &message::Message) -> std::io::Result<()> {
         println!(
             "Transport::write_message sending message: {:02X?}",
             message.as_bytes()
@@ -380,7 +344,7 @@ impl Transport {
         let expected = buf.len();
         let mut total_read = 0;
         while total_read < expected {
-            match self.conn.read(&mut buf[total_read..]) {
+            match self.read(&mut buf[total_read..]) {
                 Ok(0) => break,
                 Ok(n) => total_read += n,
                 Err(e) if e.kind() == ErrorKind::TimedOut => {
@@ -413,12 +377,12 @@ impl Transport {
         let log_trace_count = env::var("RFHAM_LOG_TRANSPORT_STATS_COUNT")
             .map(|v| v.parse::<u64>().unwrap_or(LOG_TRANSPORT_STATS_COUNT))
             .unwrap_or(LOG_TRANSPORT_STATS_COUNT);
-        if (transport.stats.messages_received + transport.stats.messages_sent).is_multiple_of(log_trace_count) {
+        if (self.stats.read.messages + self.stats.write.messages).is_multiple_of(log_trace_count) {
             tracing::info!(
                 "statistics {}, {}",
-                transport.label,
-                transport
-                    .stats
+                self.label,
+                self
+                    .statistics()
                     .snapshot()
                     .iter()
                     .map(u64::to_string)
@@ -429,51 +393,55 @@ impl Transport {
     }
 }
 
-pub trait Statistics {
-    /// 
-    /// Number of messages successfully sent.
-    /// 
-    fn messages_sent(&self) -> u64;
-    /// 
-    /// Number of bytes successfully sent.
-    /// 
-    fn bytes_sent(&self) -> u64;
-    /// 
-    /// Number of write timeouts encountered.
-    /// 
-    fn write_timeouts(&self) -> u64;
-    /// 
-    /// Number of write errors encountered.
-    /// 
-    fn write_errors(&self) -> u64;
-    /// 
-    /// Number of messages successfully received.
-    /// 
-    fn messages_received(&self) -> u64;
-    /// 
-    /// Number of bytes successfully received.
-    /// 
-    fn bytes_received(&self) -> u64;
-    /// 
-    /// Number of read timeouts encountered.
-    /// 
-    fn read_timeouts(&self) -> u64;
-    /// 
-    /// Number of read errors encountered.
-    /// 
-    fn read_errors(&self) -> u64;
+// ------------------------------------------------------------------------------------------------
+// Implementations ❯ Transport
+// ------------------------------------------------------------------------------------------------
 
-    /// 
-    /// Return a snapshot of the transport's statistics as an array of `u64` values.
-    /// 
-    /// This allows a client to quickly capture the current state of the transport's statistics
-    /// without having to individually query each statistic. It also allows for metrics to be easily
-    /// logged or transmitted for analysis.
-    /// 
-    /// The order of the values in the array is: `messages_sent`, `bytes_sent`, `write_timeouts`, 
-    /// `write_errors`, `messages_received`, `bytes_received`, `read_timeouts`, `read_errors`.
-    /// 
-    fn snapshot(&self) -> [u64;8];
+impl Statistics for Stats {
+    fn messages_sent(&self) -> u64 {
+        self.write.messages
+    }
+
+    fn bytes_sent(&self) -> u64 {
+        self.write.bytes
+    }
+
+    fn write_timeouts(&self) -> u64 {
+        self.write.timeouts
+    }
+
+    fn write_errors(&self) -> u64 {
+        self.write.errors
+    }
+
+    fn messages_received(&self) -> u64 {
+        self.read.messages
+    }
+
+    fn bytes_received(&self) -> u64 {
+        self.read.bytes
+    }
+
+    fn read_timeouts(&self) -> u64 {
+        self.read.timeouts
+    }
+
+    fn read_errors(&self) -> u64 {
+        self.read.errors
+    }
+
+    fn snapshot(&self) -> [u64; 8] {
+        [
+            self.read.bytes,
+            self.read.messages,
+            self.read.errors,
+            self.read.timeouts,
+            self.write.bytes,
+            self.write.messages,
+            self.write.errors,
+            self.write.timeouts,
+        ]
+    }
 }
 
 // ------------------------------------------------------------------------------------------------

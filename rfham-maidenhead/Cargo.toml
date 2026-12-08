@@ -1,22 +1,23 @@
 [package]
 name = "rfham-maidenhead"
-version = "0.1.0"
-edition = "2024"
 description = "Implementation of Grid traits for Maidenhead locator system."
-license = "MIT OR Apache-2.0"
-keywords = ["ham", "radio"]
-readme = "README.md"
-# Minimum Supported Rust Version
-rust-version = "1.94"
+version = "0.1.0"
+publish = true
 
+edition.workspace = true
+repository.workspace = true
+homepage.workspace = true
+license.workspace = true
+keywords.workspace = true
 
 [package.metadata.docs.rs]
-features = ["std"]
+all-features = true
 rustdoc-args = [
     "--generate-link-to-definition",
     "--html-in-header",
     "rustdoc/header.html",
 ]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [package.metadata.playground]
 features = ["std"]

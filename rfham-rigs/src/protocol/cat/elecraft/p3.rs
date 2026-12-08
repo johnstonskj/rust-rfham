@@ -19,7 +19,7 @@
 use crate::{
     error::{RigError, invalid_response_command_id, invalid_response_length},
     protocol::{
-        SignedFrequency,
+        SignedFrequency, Response,
         cat::{
             Command, CommandWithResponse,
             common::{
@@ -1461,7 +1461,7 @@ impl Command for GetProductId {
         b"="
     }
 
-    fn to_message(&self) -> Result<Message<'_>, RigError> {
+    fn to_message(&self) -> Result<Message, RigError> {
         Ok(Message::from(self.command_id()))
     }
 }
@@ -1469,12 +1469,12 @@ impl Command for GetProductId {
 impl CommandWithResponse for GetProductId {
     type Response = ProductId;
 
-    fn parse(&self, message: &Message<'_>) -> Result<ProductId, RigError> {
+    fn parse_response_message(&self, message: &Message) -> Result<Response<ProductId>, RigError> {
         let bytes = message.as_bytes();
         if bytes == b"P3" {
-            Ok(ProductId::MainFirmwareExecuting)
+            Ok(Response::Reply(ProductId::MainFirmwareExecuting))
         } else if bytes == b"p3" {
-            Ok(ProductId::BootLoaderReady)
+            Ok(Response::Reply(ProductId::BootLoaderReady))
         } else {
             Err(invalid_response_command_id(b"[Pp]3"))
         }
@@ -1503,7 +1503,7 @@ impl CommandWithResponse for UploadScreenshotBitmap {
         131_640
     }
 
-    fn parse(&self, message: &Message<'_>) -> Result<Self::Response, RigError> {
+    fn parse_response_message(&self, message: &Message) -> Result<Response<Self::Response>, RigError> {
         let bytes = message.as_bytes();
         if bytes.len() != self.expected_response_length() {
             Err(invalid_response_length(
@@ -1511,10 +1511,10 @@ impl CommandWithResponse for UploadScreenshotBitmap {
                 bytes.len(),
             ))
         } else {
-            Ok(BitmapData {
+            Ok(Response::Reply(BitmapData {
                 image_data: bytes[..131_638].to_vec(),
                 checksum: u16::from_le_bytes(bytes[131_638..].try_into().unwrap()),
-            })
+            }))
         }
     }
 }
@@ -1574,7 +1574,7 @@ impl_cat_command!(GetFunctionKeyLabel => b"#FNL" with |s: &GetFunctionKeyLabel| 
     }
 });
 impl_cat_command_with_response!(GetFunctionKeyLabel => 10, |bytes: &[u8]| {
-    Ok(FunctionKeyLabel {
+    Ok::<FunctionKeyLabel, RigError>(FunctionKeyLabel {
         function_key: u8_from_ascii(&bytes[0..1])?,
         label: string_from_ascii(&bytes[1..])?,
     })
@@ -1713,7 +1713,7 @@ impl_cat_command!(GetReferenceLevel => b"#REF");
 impl_cat_command_with_response!(GetReferenceLevel => 4, |bytes: &[u8]| {
     let sign = sign_from_ascii_loose(bytes[0])? as i16;
     let magnitude = u16_from_ascii(&bytes[1..4])? as i16;
-    Ok(sign * magnitude)
+    Ok::<i16, RigError>(sign * magnitude)
 } => i16);
 
 impl_cat_command!(SetReferenceLevel => b"#REF" with Some |s: &SetReferenceLevel| {

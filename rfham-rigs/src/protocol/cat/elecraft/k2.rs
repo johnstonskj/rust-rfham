@@ -1076,7 +1076,7 @@ impl_cat_command!(GetVfoADisplayAndIcons => b"DS");
 impl_cat_command_with_response!(
     GetVfoADisplayAndIcons => 10, |bytes: &[u8]| {
         let (text, decimal_points) = parse_text_and_decimal_flags(&bytes[0..8])?;
-        Ok(VfoADisplayAndIcons {
+        Ok::<VfoADisplayAndIcons, RigError>(VfoADisplayAndIcons {
             text,
             decimal_points,
             annunciator_data: VfoAAnnunciatorData::try_from(bytes[8])?,

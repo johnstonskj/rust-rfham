@@ -926,7 +926,7 @@ impl_cat_command!(
 
 impl_cat_command!(GetPaVoltageCurrent => b"^VI");
 impl_cat_command_with_response!(GetPaVoltageCurrent => 7, |bytes: &[u8]| {
-    Ok(PaVoltageCurrent {
+    Ok::<PaVoltageCurrent, RigError>(PaVoltageCurrent {
         voltage_dv: u16_from_ascii(&bytes[0..3])?,
         current_da: u16_from_ascii(&bytes[4..7])?,
     })
@@ -936,7 +936,7 @@ impl_cat_command_with_response!(GetPaVoltageCurrent => 7, |bytes: &[u8]| {
 
 impl_cat_command!(GetPowerAndSwr => b"^WS");
 impl_cat_command_with_response!(GetPowerAndSwr => 7, |bytes: &[u8]| {
-    Ok(PowerAndSwr {
+    Ok::<PowerAndSwr, RigError>(PowerAndSwr {
         power_w: u16_from_ascii(&bytes[0..3])?,
         swr_d: u16_from_ascii(&bytes[4..7])?,
     })
@@ -946,7 +946,7 @@ impl_cat_command_with_response!(GetPowerAndSwr => 7, |bytes: &[u8]| {
 
 impl_cat_command!(GetRadioInterface => b"^XI");
 impl_cat_command_with_response!(GetRadioInterface => 3, |bytes: &[u8]| {
-    Ok(RadioInterface {
+    Ok::<RadioInterface, RigError>(RadioInterface {
         interface_type: u8_from_ascii(&bytes[0..2])?,
         option: bytes[2] - b'0',
     })

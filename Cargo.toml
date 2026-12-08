@@ -22,7 +22,6 @@ members = [
 
 [workspace.package]
 edition = "2024"
-authors = ["Simon Johnston <johnstonskj@gmail.com"]
 repository = "https://github.com/johnstonskj/rust-rfham"
 homepage = "https://simonkjohnston.life/rust-rfham"
 license = "MIT OR Apache-2.0"
@@ -30,17 +29,18 @@ keywords = ["ham", "radio"]
 
 [workspace.dependencies]
 base64 = "0.23"
-clap = { version = "4.6", features = ["derive", "env"] }
-clap_complete = "4.6"
-clap-verbosity-flag = { version = "3", default-features = false, features = [
-    "tracing",
-] }
 chrono = { version = "0.4.45", default-features = false, features = [
     "alloc",
     "clock",
     "now",
     "serde",
 ] }
+clap = { version = "4.6", features = ["derive", "env"] }
+clap_complete = "4.6"
+clap-verbosity-flag = { version = "3", default-features = false, features = [
+    "tracing",
+] }
+clicmd = "0.1"
 colorchoice = "1.0"
 colorchoice-clap = "1.0"
 colored = { version = "3.1" }
@@ -74,6 +74,7 @@ serde_with = { version = "3.18", default-features = false, features = [
 serial2 = { version = "0.2", features = ["serde"] }
 serialport = { version = "4.9", features = ["serde", "usbportinfo-interface"] }
 serde-xml-rs = { version = "0.8" }
+smallvec = { version = "1.16", features = ["const_generics", "const_new"] }
 strum = { version = "0.28", features = ["derive"] }
 sys-locale = "0.3"
 tempfile = "3.27"

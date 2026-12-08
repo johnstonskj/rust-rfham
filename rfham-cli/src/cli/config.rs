@@ -1,9 +1,8 @@
 use crate::{
-    OnceCommand,
     command::config::{InitializeConfig, ShowCurrentConfig},
     error::CliError,
 };
-use clap::{Args, Subcommand};
+use clicmd::{CommandOnce, clap::{Args, Subcommand}};
 use rfham_config::paths::ConfigPath;
 use rfham_core::{callsigns::CallSign, countries::CountryCode};
 use rfham_itu::regions::Region;
@@ -80,11 +79,11 @@ pub struct CmdInitConfig {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for ConfigCommands {
+impl CommandOnce for ConfigCommands {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         match self {
             Self::Show(cmd) => cmd.execute(),
             Self::Init(cmd) => cmd.execute(),
@@ -92,20 +91,20 @@ impl OnceCommand for ConfigCommands {
     }
 }
 
-impl OnceCommand for CmdShowConfig {
+impl CommandOnce for CmdShowConfig {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         ShowCurrentConfig::new(self.config_file, self.compact, self.path).execute()
     }
 }
 
-impl OnceCommand for CmdInitConfig {
+impl CommandOnce for CmdInitConfig {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         InitializeConfig::new(
             self.interactive,
             self.config_file,

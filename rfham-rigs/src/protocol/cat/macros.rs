@@ -342,7 +342,7 @@ macro_rules! impl_cat_command {
     (
         $type:ident
     ) => {
-        fn to_message(&self) -> Result<$crate::transport::message::Message<'_>, $crate::error::RigError> {
+        fn to_message(&self) -> Result<$crate::transport::message::Message, $crate::error::RigError> {
             Ok(self.command_id().iter().copied()
                 .chain(self.argument_bytes()?.unwrap_or_default().iter().copied())
                 .collect::<Vec<_>>()
@@ -433,13 +433,17 @@ macro_rules! impl_cat_command_with_response {
                 $len
             }
 
-            fn parse(&self, message: &$crate::protocol::Response<$response_type>) -> Result<Self::Response, $crate::error::RigError> {
+            fn parse_response_message(
+                &self,
+                message: &$crate::transport::Message
+            ) -> Result<$crate::protocol::Response<$response_type>, $crate::error::RigError> 
+            {
                 let response =
                     $crate::protocol::cat::common::validate_response(
                         message.as_bytes(),
                         <Self as $crate::protocol::Command>::command_id(self),
                     )?;
-                $parse_fn(response)
+                Ok($crate::protocol::Response::Reply($parse_fn(response)?))
             }
         }
     };
@@ -454,13 +458,21 @@ macro_rules! impl_cat_command_with_response {
                 $len
             }
 
-            fn parse(&self, message: &$crate::protocol::Response<$inner>) -> Result<Self::Response, $crate::error::RigError> {
+            fn parse_response_message(
+                &self,
+                message: &$crate::transport::Message
+            ) -> Result<$crate::protocol::Response<Self::Response>, $crate::error::RigError> 
+            {
                 let response =
                     $crate::protocol::cat::common::validate_response(
                         message.as_bytes(),
                         <Self as $crate::protocol::Command>::command_id(self),
                     )?;
-                <$inner as ::std::convert::TryFrom<&[u8]>>::try_from(response)
+                Ok(
+                    $crate::protocol::Response::Reply(
+                        <$inner as ::std::convert::TryFrom<&[u8]>>::try_from(response)?
+                    )
+                )
             }
         }
     };
@@ -475,10 +487,14 @@ macro_rules! impl_cat_command_with_response {
                 1
             }
 
-            fn parse(&self, message: &$crate::protocol::Response<'_>) -> Result<Self::Response, $crate::error::RigError> {
-                if self.expected_response_length() != 1 {
+            fn parse_response_message(
+                &self,
+                message: &$crate::transport::Message
+            ) -> Result<$crate::protocol::Response<Self::Response>, $crate::error::RigError> 
+            {
+                if message.as_bytes().len() != self.expected_response_length() {
                     Err($crate::error::invalid_response_length(
-                        1,
+                        message.as_bytes().len(),
                         self.expected_response_length(),
                     ))
                 } else {
@@ -487,14 +503,14 @@ macro_rules! impl_cat_command_with_response {
                             message.as_bytes(),
                             <Self as $crate::protocol::Command>::command_id(self),
                         )?;
-                    <$inner>::from_repr(response[0]).ok_or_else(
+                    Ok($crate::protocol::Response::Reply(<$inner>::from_repr(response[0]).ok_or_else(
                         || {
                             $crate::error::enum_parse(
                                 $crate::protocol::cat::common::dbg_string_from_ascii(response),
                                 stringify!($inner),
                             )
                         }
-                    )
+                    )?))
                 }
             }
         }
@@ -510,8 +526,16 @@ macro_rules! impl_cat_command_with_response {
                 0
             }
 
-            fn parse(&self, message: &$crate::protocol::Response<'_>) -> Result<Self::Response, $crate::error::RigError> {
-                $crate::protocol::cat::common::string_from_ascii(message.as_ascii_bytes())
+            fn parse_response_message(
+                &self,
+                message: &$crate::transport::Message
+            ) -> Result<$crate::protocol::Response<Self::Response>, $crate::error::RigError> 
+            {
+                Ok(
+                    $crate::protocol::Response::Reply(
+                        $crate::protocol::cat::common::string_from_ascii(message.as_bytes())?
+                    )
+                )
             }
         }
     };
@@ -526,15 +550,20 @@ macro_rules! impl_cat_command_with_response {
                 1
             }
 
-            fn parse(&self, message: &$crate::protocol::Response<'_>) -> Result<Self::Response, $crate::error::RigError> {
+            fn parse_response_message(
+                &self, 
+                message: &$crate::transport::Message
+            ) -> Result<$crate::protocol::Response<Self::Response>, $crate::error::RigError> 
+            {
+                let response_data = message.as_ascii_digits()?;
                 let response =
                     $crate::protocol::cat::common::validate_response(
-                        message.as_ascii_bytes(),
+                        &response_data,
                         <Self as $crate::protocol::Command>::command_id(self),
                     )?;
                 match response[0] {
-                    b'0' => Ok(false),
-                    b'1' => Ok(true),
+                    b'0' => Ok($crate::protocol::Response::Reply(false)),
+                    b'1' => Ok($crate::protocol::Response::Reply(true)),
                     _ => {
                         ::tracing::error!(
                             "Couldn't convert {:02X?} into a value of type bool, error: expecting '1' or '0'",

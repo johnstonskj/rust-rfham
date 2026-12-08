@@ -3257,7 +3257,7 @@ impl_set_cat_command_from_enum!(
 
 impl_cat_command!(GetAtuNetworkValues => b"AK");
 impl_cat_command_with_response!(GetAtuNetworkValues => 6, |bytes: &[u8]| {
-    Ok(AtuNetworkValues {
+    Ok::<AtuNetworkValues, RigError>(AtuNetworkValues {
         capacitance_bitmap: u8_from_ascii(&bytes[0..2])?,
         inductance_bitmap: u8_from_ascii(&bytes[2..4])?,
         misc_relay_bitmap: u8_from_ascii(&bytes[4..6])?,
@@ -3495,7 +3495,7 @@ impl_cat_command!(GetVfoADisplayAndIcons => b"DS");
 impl_cat_command_with_response!(
     GetVfoADisplayAndIcons => 10, |bytes: &[u8]| {
         let (text, decimal_points) = parse_text_and_decimal_flags(&bytes[0..8])?;
-        Ok(VfoADisplayAndIcons {
+        Ok::<VfoADisplayAndIcons, RigError>(VfoADisplayAndIcons {
             text,
             decimal_points,
             icon_data: VfoAIconData::try_from(bytes[8])?,

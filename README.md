@@ -8,7 +8,7 @@ Ham Radio libraries and tools for Rust.
 [![GitHub stars](https://img.shields.io/github/stars/johnstonskj/rust-rfham.svg)](<https://github.com/johnstonskj/rust-rfham/stargazers>)
 <!-- markdownlint-enable MD013 -->
 
-More details will be added the the [RF-Ham book](ps://simonkjohnston.life/rust-rfham).
+More details will be added the the [RF-Ham book](https://simonkjohnston.life/rust-rfham).
 
 ## Crates
 
@@ -34,6 +34,8 @@ TBD
 ## Examples
 
 TBD
+
+## Licenses
 
 ### Apache-2.0
 

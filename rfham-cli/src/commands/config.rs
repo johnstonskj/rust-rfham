@@ -1,10 +1,10 @@
 use crate::{
-    OnceCommand,
     error::{
         CliError, config_file_exists, config_file_missing, config_path_too_short,
         config_value_not_found,
     },
 };
+use clicmd::CommandOnce;
 use colored::Colorize;
 use icu_locale_core::Locale as OsLocale;
 use inquire::{
@@ -63,11 +63,11 @@ pub struct InitializeConfig {
 // Implementations
 // ------------------------------------------------------------------------------------------------
 
-impl OnceCommand for ShowCurrentConfig {
+impl CommandOnce for ShowCurrentConfig {
     type Output = ExitCode;
     type Error = CliError;
 
-    fn execute(self) -> Result<Self::Output, Self::Error> {
+    fn execute_once(self) -> Result<Self::Output, Self::Error> {
         let config_file_path = if let Some(config_file) = self.config_file {
             config_file
         } else {
