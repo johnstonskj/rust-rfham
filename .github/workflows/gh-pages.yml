@@ -23,9 +23,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust toolchain
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
+        uses: actions-rust-lang/setup-rust-toolchain@v2
 
       - name: Install mdbook binary via cargo
         run: (test -x ${HOME}/.cargo/bin/mdbook || cargo install --vers "^0.4" mdbook)
