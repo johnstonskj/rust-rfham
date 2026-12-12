@@ -5,6 +5,7 @@ Ham Radio libraries and tools for Rust.
 <!-- markdownlint-disable MD013 -->
 [![Apache-2.0 License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![MIT License](https://img.shields.io/badge/license-mit-118811.svg)](https://opensource.org/license/mit)
+![maintenance-status](https://img.shields.io/badge/maintenance-actively--developed-brightgreen.svg)
 [![GitHub stars](https://img.shields.io/github/stars/johnstonskj/rust-rfham.svg)](<https://github.com/johnstonskj/rust-rfham/stargazers>)
 <!-- markdownlint-enable MD013 -->
 
