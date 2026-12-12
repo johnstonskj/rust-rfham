@@ -32,7 +32,7 @@ jobs:
         run: mdbook build ${{ env.BOOK_FOLDER }} && mdbook test ${{ env.BOOK_FOLDER }}
 
       - name: Deploy to pages
-        uses: JamesIves/github-pages-deploy-action@4.1.7
+        uses: JamesIves/github-pages-deploy-action@v4.9.0
         with:
           branch: gh-pages
           folder: ${{ env.BOOK_FOLDER }}/mdbook
